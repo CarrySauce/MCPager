@@ -77,7 +77,7 @@ make build
 
 `make test` fetches the CLIs, then runs `go test ./...`.
 
-`config.example.toml` listens on `127.0.0.1:8080`. `PORT`, when set, replaces that with `0.0.0.0:$PORT` so Railway can route to the process. `GET /health` is the unauthenticated health check. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` (or `MCPAGER_ALLOWED_ORIGINS`) for any browser client.
+`config.example.toml` listens on `127.0.0.1:8080`. `GET /health` is the unauthenticated health check. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` (or `MCPAGER_ALLOWED_ORIGINS`) for any browser client. The Docker image uses `config.docker.toml`, which listens on `0.0.0.0:8080`, and serves plain HTTP.
 
 ## Tools
 

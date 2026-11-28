@@ -1,5 +1,5 @@
-# Railway runs linux/amd64. The build embeds the pinned musl CLIs for that arch.
-# The runtime image is the one static Go binary. It has no CLI source tree.
+# One static binary for linux/amd64. It embeds the pinned musl CLIs.
+# The image serves plain HTTP. It does not terminate TLS.
 
 FROM golang:1.25-bookworm AS build
 
@@ -19,6 +19,7 @@ RUN python3 scripts/fetch-clis.py \
 FROM gcr.io/distroless/static-debian12:nonroot
 
 COPY --from=build /out/mcpager /mcpager
+COPY config.docker.toml /etc/mcpager/config.toml
 USER nonroot
 EXPOSE 8080
-ENTRYPOINT ["/mcpager"]
+ENTRYPOINT ["/mcpager", "-config", "/etc/mcpager/config.toml"]

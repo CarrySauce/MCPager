@@ -107,44 +107,29 @@ Set one of these for each CLI. Setting both the path and the body for the same C
 
 A path must be an existing file. A body is written to a private temp file, mode `0600`, and passed as `-c`.
 
-## Railway
+## Docker
 
-The image is one static binary for linux amd64. It contains the pinned himalaya, calendula, and cardamum binaries for that architecture. Railway builds `Dockerfile` when it is present. `railway.toml` sets the health check to `GET /health`. If the service settings do not pick that file up, set the health check path to `/health` in the dashboard. Railway calls that path with no auth header.
+The image is one static linux/amd64 binary with the pinned CLIs embedded. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS.
 
-The service can take your own accounts when these variables are set on the service (Railway variables, not the git repo):
+```text
+docker build -t mcpager .
+docker run --rm -p 8080:8080 \
+  -e MCPAGER_TOKEN='replace-with-a-long-random-token' \
+  -e MCPAGER_HIMALAYA_CONFIG=/cli/himalaya.toml \
+  -e MCPAGER_CALENDULA_CONFIG=/cli/calendula.toml \
+  -e MCPAGER_CARDAMUM_CONFIG=/cli/cardamum.toml \
+  -v "$PWD/private:/cli:ro" \
+  mcpager
+```
 
-| Variable | Required | Value |
-| --- | --- | --- |
-| `PORT` | set by Railway | The process listens on `0.0.0.0:$PORT`. |
-| `MCPAGER_TOKEN` | yes | Long random bearer token. |
-| `MCPAGER_HIMALAYA_CONFIG_TOML` | one of path or body | Full himalaya `config.toml`. |
-| `MCPAGER_CALENDULA_CONFIG_TOML` | one of path or body | Full calendula `config.toml`. |
-| `MCPAGER_CARDAMUM_CONFIG_TOML` | one of path or body | Full cardamum `config.toml`. |
-| `HIMALAYA_IMAP_PASSWORD`, `HIMALAYA_SMTP_PASSWORD`, and the calendar and contacts equivalents | when the configs use `printenv` | The secrets those commands print. |
-| `MCPAGER_ALLOWED_ORIGINS` | no | Comma-separated browser `Origin` values. A request with no `Origin` is accepted. |
+`private/` holds the three CLI configs and is not part of the image. The `*_CONFIG_TOML` variables are the other way to pass those files: the process writes each body to a temp file. Set the passwords with `printenv`, as above, in the same `docker run`.
 
-Do not commit the three TOML files. Paste each file into the matching `*_CONFIG_TOML` variable in the Railway dashboard. Those variables are not in the image.
-
-To keep the files on disk instead, attach a volume mounted at `/data`, put the files at:
-
-- `/data/himalaya/config.toml`
-- `/data/calendula/config.toml`
-- `/data/cardamum/config.toml`
-
-and set `MCPAGER_HIMALAYA_CONFIG`, `MCPAGER_CALENDULA_CONFIG`, and `MCPAGER_CARDAMUM_CONFIG` to those paths. Leave the `*_CONFIG_TOML` variables unset.
-
-After the deploy is healthy:
-
-- Health check: `GET https://<your-service>/health` with no auth header. Body is `ok`.
-- MCP endpoint: `POST https://<your-service>/mcp`
-- Auth header: `Authorization: Bearer <MCPAGER_TOKEN>`
-- Also send `Accept: application/json, text/event-stream` and `Content-Type: application/json`.
+- `GET http://127.0.0.1:8080/health` returns `ok` and needs no token.
+- `POST http://127.0.0.1:8080/mcp` with `Authorization: Bearer <MCPAGER_TOKEN>`, `Accept: application/json, text/event-stream`, and `Content-Type: application/json`.
 
 A client speaking MCP revision `2026-07-28` also sends `MCP-Protocol-Version: 2026-07-28` and `Mcp-Method` set to the JSON-RPC method. `tools/call` also sends `Mcp-Name` set to the tool name.
 
-To run the image yourself, publish port 8080 and set `PORT=8080`. Without `PORT` the binary listens on `127.0.0.1:8080` inside the container.
-
-`PORT` overrides the `listen` value in a config file, including the example's loopback address.
+To reach the server from outside the machine later, point cloudflared or a similar tunnel at `http://127.0.0.1:8080`. The process stays plain HTTP.
 
 ## Layout
 

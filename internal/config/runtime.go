@@ -4,15 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
 // ResolveRuntime applies process environment on top of a loaded file.
 //
-// PORT, when set, replaces listen with 0.0.0.0:$PORT.
 // MCPAGER_ALLOWED_ORIGINS, when set to a non-empty comma-separated list,
-// replaces allowed_origins.
+// replaces allowed_origins. The listen address stays the one in the file.
 //
 // Each CLI config is one path. MCPAGER_HIMALAYA_CONFIG (and the calendula
 // and cardamum names) replaces that CLI's [cli.*.config] list. The matching
@@ -24,13 +22,6 @@ import (
 // The returned function removes files created for *_CONFIG_TOML.
 func ResolveRuntime(cfg File) (File, func(), error) {
 	noop := func() {}
-	if port := os.Getenv("PORT"); port != "" {
-		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 {
-			return File{}, noop, fmt.Errorf("PORT must be a TCP port between 1 and 65535")
-		}
-		cfg.Listen = "0.0.0.0:" + port
-	}
 	if raw, ok := os.LookupEnv("MCPAGER_ALLOWED_ORIGINS"); ok && strings.TrimSpace(raw) != "" {
 		var origins []string
 		for _, part := range strings.Split(raw, ",") {

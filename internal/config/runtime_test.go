@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-func TestResolvePortAndConfigBody(t *testing.T) {
-	t.Setenv("PORT", "4321")
+func TestResolveConfigBody(t *testing.T) {
 	t.Setenv("MCPAGER_ALLOWED_ORIGINS", " https://app.example , https://other.example ")
 	body := "[accounts.work]\ndefault = true\n"
 	t.Setenv("MCPAGER_HIMALAYA_CONFIG_TOML", body)
@@ -33,7 +32,7 @@ func TestResolvePortAndConfigBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	if cfg.Listen != "0.0.0.0:4321" {
+	if cfg.Listen != "127.0.0.1:8080" {
 		t.Fatalf("listen %s", cfg.Listen)
 	}
 	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://app.example" {
@@ -67,7 +66,6 @@ func TestResolveRejectsBothConfigForms(t *testing.T) {
 	}
 	t.Setenv("MCPAGER_HIMALAYA_CONFIG", path)
 	t.Setenv("MCPAGER_HIMALAYA_CONFIG_TOML", "[accounts.work]\n")
-	hideEnv(t, "PORT")
 	hideEnv(t, "MCPAGER_CALENDULA_CONFIG")
 	hideEnv(t, "MCPAGER_CALENDULA_CONFIG_TOML")
 	hideEnv(t, "MCPAGER_CARDAMUM_CONFIG")
@@ -77,24 +75,6 @@ func TestResolveRejectsBothConfigForms(t *testing.T) {
 	_, _, err := ResolveRuntime(File{})
 	if err == nil || !strings.Contains(err.Error(), "MCPAGER_HIMALAYA_CONFIG") {
 		t.Fatalf("err %v", err)
-	}
-}
-
-func TestResolveRejectsBadPort(t *testing.T) {
-	t.Setenv("PORT", "nope")
-	for _, key := range []string{
-		"MCPAGER_HIMALAYA_CONFIG",
-		"MCPAGER_HIMALAYA_CONFIG_TOML",
-		"MCPAGER_CALENDULA_CONFIG",
-		"MCPAGER_CALENDULA_CONFIG_TOML",
-		"MCPAGER_CARDAMUM_CONFIG",
-		"MCPAGER_CARDAMUM_CONFIG_TOML",
-	} {
-		hideEnv(t, key)
-	}
-	_, _, err := ResolveRuntime(File{})
-	if err == nil {
-		t.Fatal("expected port error")
 	}
 }
 
