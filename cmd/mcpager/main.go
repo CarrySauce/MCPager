@@ -49,17 +49,14 @@ func main() {
 
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcpager",
-		Version: "0.3.0",
+		Version: "0.3.1",
 	}, &mcp.ServerOptions{
 		Instructions: tools.Instructions,
 	})
 	tools.Register(mcpServer, runner)
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
-		&mcp.StreamableHTTPOptions{
-			Stateless:    true,
-			JSONResponse: true,
-		},
+		server.StreamableOptions(cfg.Listen),
 	)
 
 	httpServer := &http.Server{

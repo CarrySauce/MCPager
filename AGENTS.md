@@ -79,7 +79,7 @@ make build
 
 `.github/workflows/image.yml` builds the Dockerfile for linux/amd64 and pushes it to `ghcr.io`. Pushes to `main` publish `latest`. A `v*` tag also publishes that version and opens a GitHub Release. Do not put account secrets in the image.
 
-`config.example.toml` listens on `127.0.0.1:8080`. `GET /health` is the unauthenticated health check. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` (or `MCPAGER_ALLOWED_ORIGINS`) for any browser client. The Docker image uses `config.docker.toml`, which listens on `0.0.0.0:8080`, and serves plain HTTP.
+`config.example.toml` listens on `127.0.0.1:8080`. A loopback listen accepts a non-local Host because the port is not published. `GET /health` is the unauthenticated health check. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` (or `MCPAGER_ALLOWED_ORIGINS`) for any browser client. The Docker image uses `config.docker.toml`, which listens on `0.0.0.0:8080`, and serves plain HTTP.
 
 ## Tools
 
