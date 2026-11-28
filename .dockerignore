@@ -1,0 +1,4 @@
+.git
+dist
+build/cache
+internal/cli/bin

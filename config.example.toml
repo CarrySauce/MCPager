@@ -1,5 +1,15 @@
 # MCPager example. No secrets live in this file.
 # Set the bearer token in the environment: MCPAGER_TOKEN.
+#
+# Railway sets PORT. When PORT is set, the process listens on 0.0.0.0:$PORT
+# and this listen value is ignored.
+#
+# CLI configs are not committed. Set one of these for each CLI:
+#   MCPAGER_HIMALAYA_CONFIG or MCPAGER_HIMALAYA_CONFIG_TOML
+#   MCPAGER_CALENDULA_CONFIG or MCPAGER_CALENDULA_CONFIG_TOML
+#   MCPAGER_CARDAMUM_CONFIG or MCPAGER_CARDAMUM_CONFIG_TOML
+# A path replaces the [cli.*.config] list below. A *_CONFIG_TOML value is
+# the file contents, written to a private temp file at startup.
 
 # Loopback by default. Change this only to host the process.
 listen = "127.0.0.1:8080"
