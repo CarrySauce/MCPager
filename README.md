@@ -131,6 +131,27 @@ A client speaking MCP revision `2026-07-28` also sends `MCP-Protocol-Version: 20
 
 To reach the server from outside the machine later, point cloudflared or a similar tunnel at `http://127.0.0.1:8080`. The process stays plain HTTP.
 
+## Published image
+
+GitHub Actions builds this Dockerfile and pushes it to `ghcr.io/carrysauce/mcpager`. Pull requests only build the image. A push to `main` publishes `latest` and the commit SHA. A version tag publishes that version and opens a GitHub Release.
+
+Tag the commit you want, usually the tip of `main`:
+
+```text
+git checkout main
+git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+That push publishes `ghcr.io/carrysauce/mcpager:v0.1.0`, plus `0.1.0`, `0.1`, `0`, and `latest`, and creates the release. Pull it with:
+
+```text
+docker pull ghcr.io/carrysauce/mcpager:v0.1.0
+```
+
+The first push creates the package. GitHub leaves new packages private until you change them: open the package settings, set the visibility to public if the image should be pullable without logging in, and connect the package to this repository if it is not already. If the workflow is denied `packages: write`, set the repository Actions permission to read and write.
+
 ## Layout
 
 `AGENTS.md` is the rule set for changing this server: wrap the CLIs, join accounts by name, static bearer token only, embed the pinned binaries.
