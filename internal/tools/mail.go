@@ -10,10 +10,10 @@ import (
 )
 
 func registerMail(server *mcp.Server, runner *cli.Runner) {
-	// list_mailboxes runs `himalaya mailbox list`.
+	// list_email_folders runs `himalaya mailbox list`.
 	add(server, &mcp.Tool{
-		Name:        "list_mailboxes",
-		Description: "List the mailboxes of one account.",
+		Name:        "list_email_folders",
+		Description: "List the email folders of one account.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, in accountInput) (any, error) {
 		args, err := withAccount(in.Account, "mailbox", "list")
@@ -23,79 +23,79 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// list_messages runs `himalaya envelope list`.
+	// list_emails runs `himalaya envelope list`.
 	add(server, &mcp.Tool{
-		Name:        "list_messages",
-		Description: "List messages in a mailbox, most recent first.",
+		Name:        "list_emails",
+		Description: "List emails in a folder, returning from, subject, date, and id, without the body.",
 		Annotations: readOnly(),
-	}, func(ctx context.Context, in listMessagesInput) (any, error) {
-		args, err := listMessageArgs(in)
+	}, func(ctx context.Context, in listEmailsInput) (any, error) {
+		args, err := listEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// read_message runs `himalaya message read`.
+	// read_email runs `himalaya message read`.
 	add(server, &mcp.Tool{
-		Name:        "read_message",
-		Description: "Read one message.",
+		Name:        "read_email",
+		Description: "Read one email and return its body.",
 		Annotations: readOnly(),
-	}, func(ctx context.Context, in readMessageInput) (any, error) {
-		args, err := readMessageArgs(in)
+	}, func(ctx context.Context, in readEmailInput) (any, error) {
+		args, err := readEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// search_messages runs `himalaya envelope search`. query is one string
+	// search_emails runs `himalaya envelope search`. query is one string
 	// the CLI already parses, passed after -- so a leading dash stays in it.
 	add(server, &mcp.Tool{
-		Name:        "search_messages",
-		Description: "Search the messages of one account.",
+		Name:        "search_emails",
+		Description: "Search emails with one query string the mail command already accepts.",
 		Annotations: readOnly(),
-	}, func(ctx context.Context, in searchMessagesInput) (any, error) {
-		args, err := searchMessageArgs(in)
+	}, func(ctx context.Context, in searchEmailsInput) (any, error) {
+		args, err := searchEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// send_message runs `himalaya message compose --send`.
+	// send_email runs `himalaya message compose --send`.
 	add(server, &mcp.Tool{
-		Name:        "send_message",
-		Description: "Send a plain-text message.",
+		Name:        "send_email",
+		Description: "Send a plain-text email.",
 		Annotations: destructive(),
-	}, func(ctx context.Context, in sendMessageInput) (any, error) {
-		args, err := sendMessageArgs(in)
+	}, func(ctx context.Context, in sendEmailInput) (any, error) {
+		args, err := sendEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// delete_message runs `himalaya message delete`.
+	// delete_email runs `himalaya message delete`.
 	add(server, &mcp.Tool{
-		Name:        "delete_message",
-		Description: "Delete one message.",
+		Name:        "delete_email",
+		Description: "Delete one email by the id from list_emails.",
 		Annotations: destructive(),
-	}, func(ctx context.Context, in readMessageInput) (any, error) {
-		args, err := deleteMessageArgs(in)
+	}, func(ctx context.Context, in readEmailInput) (any, error) {
+		args, err := deleteEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
 		return run(ctx, runner, "himalaya", args)
 	})
 
-	// move_message runs `himalaya message move`. mailbox is --from; destination is --to.
+	// move_email runs `himalaya message move`. folder is --from; destination is --to.
 	add(server, &mcp.Tool{
-		Name:        "move_message",
-		Description: "Move one message to another mailbox.",
+		Name:        "move_email",
+		Description: "Move one email into another folder.",
 		Annotations: destructive(),
-	}, func(ctx context.Context, in moveMessageInput) (any, error) {
-		args, err := moveMessageArgs(in)
+	}, func(ctx context.Context, in moveEmailInput) (any, error) {
+		args, err := moveEmailArgs(in)
 		if err != nil {
 			return nil, err
 		}
@@ -107,39 +107,39 @@ type accountInput struct {
 	Account string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
 }
 
-type listMessagesInput struct {
+type listEmailsInput struct {
 	Account       string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Mailbox       string `json:"mailbox,omitempty" jsonschema:"Mailbox name or id. Omit for the inbox."`
-	Page          *int   `json:"page,omitempty" jsonschema:"Page number starting at 1. The first page is the most recent mail."`
-	PageSize      *int   `json:"pageSize,omitempty" jsonschema:"Maximum messages on the page."`
-	PageToken     string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous list_messages result."`
+	Folder        string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
+	Page          *int   `json:"page,omitempty" jsonschema:"Page number starting at 1. The first page is the most recent email."`
+	PageSize      *int   `json:"pageSize,omitempty" jsonschema:"Maximum emails on the page."`
+	PageToken     string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous list_emails result."`
 	Recipient     bool   `json:"recipient,omitempty" jsonschema:"Show recipients instead of senders."`
-	HasAttachment *bool  `json:"hasAttachment,omitempty" jsonschema:"When true, report which messages have an attachment."`
+	HasAttachment *bool  `json:"hasAttachment,omitempty" jsonschema:"When true, report which emails have an attachment."`
 }
 
-type readMessageInput struct {
+type readEmailInput struct {
 	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Mailbox   string `json:"mailbox,omitempty" jsonschema:"Mailbox name or id. Omit for the inbox."`
-	MessageID string `json:"messageId" jsonschema:"Envelope id from list_messages."`
+	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
+	MessageID string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 }
 
-type searchMessagesInput struct {
+type searchEmailsInput struct {
 	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Mailbox   string `json:"mailbox,omitempty" jsonschema:"Mailbox name or id. Omit for the inbox."`
-	Query     string `json:"query" jsonschema:"Words and phrases, plus from, to, subject, body, and date terms such as from:ada or date:2026-11, combined with and, or, and not."`
+	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
+	Query     string `json:"query" jsonschema:"One query string the mail command already accepts: words and phrases, plus from, to, subject, body, and date terms such as from:ada or date:2026-11, combined with and, or, and not."`
 	Page      *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
-	PageSize  *int   `json:"pageSize,omitempty" jsonschema:"Maximum messages on the page."`
-	PageToken string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous search_messages result."`
+	PageSize  *int   `json:"pageSize,omitempty" jsonschema:"Maximum emails on the page."`
+	PageToken string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous search_emails result."`
 }
 
-type moveMessageInput struct {
+type moveEmailInput struct {
 	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Mailbox     string `json:"mailbox,omitempty" jsonschema:"Mailbox the message is in. Omit for the inbox."`
-	Destination string `json:"destination" jsonschema:"Mailbox to move the message into."`
-	MessageID   string `json:"messageId" jsonschema:"Envelope id from list_messages."`
+	Folder      string `json:"folder,omitempty" jsonschema:"Folder the email is in. Omit for Inbox."`
+	Destination string `json:"destination" jsonschema:"Folder to move the email into."`
+	MessageID   string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 }
 
-type sendMessageInput struct {
+type sendEmailInput struct {
 	Account string   `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
 	From    string   `json:"from,omitempty" jsonschema:"Sender address. Omit for the account address."`
 	To      []string `json:"to" jsonschema:"Recipient addresses."`
@@ -147,17 +147,17 @@ type sendMessageInput struct {
 	Bcc     []string `json:"bcc,omitempty" jsonschema:"Blind carbon-copy addresses."`
 	Subject string   `json:"subject,omitempty" jsonschema:"Subject line."`
 	Body    string   `json:"body" jsonschema:"Plain-text body."`
-	Save    string   `json:"save,omitempty" jsonschema:"Mailbox that receives the sent copy."`
-	NoSave  bool     `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent message."`
+	Save    string   `json:"save,omitempty" jsonschema:"Folder that receives the sent copy."`
+	NoSave  bool     `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent email."`
 }
 
-func listMessageArgs(in listMessagesInput) ([]string, error) {
+func listEmailArgs(in listEmailsInput) ([]string, error) {
 	args, err := withAccount(in.Account, "envelope", "list")
 	if err != nil {
 		return nil, err
 	}
-	if in.Mailbox != "" {
-		args, err = appendLine(args, "mailbox", in.Mailbox)
+	if in.Folder != "" {
+		args, err = appendLine(args, "mailbox", in.Folder)
 		if err != nil {
 			return nil, err
 		}
@@ -175,21 +175,21 @@ func listMessageArgs(in listMessagesInput) ([]string, error) {
 	return args, nil
 }
 
-func readMessageArgs(in readMessageInput) ([]string, error) {
-	return messageIDArgs(in, "read")
+func readEmailArgs(in readEmailInput) ([]string, error) {
+	return emailIDArgs(in, "read")
 }
 
-func deleteMessageArgs(in readMessageInput) ([]string, error) {
-	return messageIDArgs(in, "delete")
+func deleteEmailArgs(in readEmailInput) ([]string, error) {
+	return emailIDArgs(in, "delete")
 }
 
-func messageIDArgs(in readMessageInput, command string) ([]string, error) {
+func emailIDArgs(in readEmailInput, command string) ([]string, error) {
 	args, err := withAccount(in.Account, "message", command)
 	if err != nil {
 		return nil, err
 	}
-	if in.Mailbox != "" {
-		args, err = appendLine(args, "mailbox", in.Mailbox)
+	if in.Folder != "" {
+		args, err = appendLine(args, "mailbox", in.Folder)
 		if err != nil {
 			return nil, err
 		}
@@ -197,13 +197,13 @@ func messageIDArgs(in readMessageInput, command string) ([]string, error) {
 	return appendPositional(args, in.MessageID, "messageId")
 }
 
-func searchMessageArgs(in searchMessagesInput) ([]string, error) {
+func searchEmailArgs(in searchEmailsInput) ([]string, error) {
 	args, err := withAccount(in.Account, "envelope", "search")
 	if err != nil {
 		return nil, err
 	}
-	if in.Mailbox != "" {
-		args, err = appendLine(args, "mailbox", in.Mailbox)
+	if in.Folder != "" {
+		args, err = appendLine(args, "mailbox", in.Folder)
 		if err != nil {
 			return nil, err
 		}
@@ -215,7 +215,7 @@ func searchMessageArgs(in searchMessagesInput) ([]string, error) {
 	return appendPositional(args, in.Query, "query")
 }
 
-func moveMessageArgs(in moveMessageInput) ([]string, error) {
+func moveEmailArgs(in moveEmailInput) ([]string, error) {
 	if in.Destination == "" {
 		return nil, fmt.Errorf("destination is required")
 	}
@@ -223,8 +223,8 @@ func moveMessageArgs(in moveMessageInput) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Mailbox != "" {
-		args, err = appendLine(args, "from", in.Mailbox)
+	if in.Folder != "" {
+		args, err = appendLine(args, "from", in.Folder)
 		if err != nil {
 			return nil, err
 		}
@@ -236,7 +236,7 @@ func moveMessageArgs(in moveMessageInput) ([]string, error) {
 	return appendPositional(args, in.MessageID, "messageId")
 }
 
-func sendMessageArgs(in sendMessageInput) ([]string, error) {
+func sendEmailArgs(in sendEmailInput) ([]string, error) {
 	if len(in.To) == 0 {
 		return nil, fmt.Errorf("to requires at least one address")
 	}

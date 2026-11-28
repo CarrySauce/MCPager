@@ -11,20 +11,22 @@ import (
 )
 
 // Instructions is the server prompt. It names no CLI.
-const Instructions = "This server is the user's mail, calendars, and contacts. " +
+const Instructions = "This server is the user's email, calendars, and contacts. " +
+	"Email lives in a folder, an event lives on a calendar, and a person is a contact. " +
 	"An account is a name from list_accounts; omit account for the default. " +
-	"send_message, delete_message, move_message, create_event, update_event, delete_event, and update_contact write; every other tool only reads."
+	"send_email, delete_email, move_email, create_event, update_event, delete_event, and update_contact write; every other tool only reads. " +
+	"There is no tool that updates an email."
 
 // Names is every tool Register adds, in order.
 var Names = []string{
 	"list_accounts",
-	"list_mailboxes",
-	"list_messages",
-	"read_message",
-	"search_messages",
-	"send_message",
-	"delete_message",
-	"move_message",
+	"list_email_folders",
+	"list_emails",
+	"read_email",
+	"search_emails",
+	"send_email",
+	"delete_email",
+	"move_email",
 	"list_calendars",
 	"list_events",
 	"get_event",
@@ -32,7 +34,7 @@ var Names = []string{
 	"create_event",
 	"update_event",
 	"delete_event",
-	"list_addressbooks",
+	"list_address_books",
 	"list_contacts",
 	"update_contact",
 }
@@ -91,7 +93,7 @@ func registerAccounts(server *mcp.Server, runner *cli.Runner) {
 	// list_accounts runs `account list` on himalaya, calendula, and cardamum.
 	add(server, &mcp.Tool{
 		Name:        "list_accounts",
-		Description: "List every account and which of mail, calendars, and contacts it includes.",
+		Description: "List every account and which of email, calendars, and contacts it includes.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		return listAccounts(ctx, runner)

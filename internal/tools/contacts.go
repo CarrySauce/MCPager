@@ -10,9 +10,9 @@ import (
 )
 
 func registerContacts(server *mcp.Server, runner *cli.Runner) {
-	// list_addressbooks runs `cardamum addressbook list`.
+	// list_address_books runs `cardamum addressbook list`.
 	add(server, &mcp.Tool{
-		Name:        "list_addressbooks",
+		Name:        "list_address_books",
 		Description: "List the address books of one account.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, in accountInput) (any, error) {
@@ -53,7 +53,7 @@ func registerContacts(server *mcp.Server, runner *cli.Runner) {
 
 type listContactsInput struct {
 	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Addressbook string `json:"addressbook,omitempty" jsonschema:"Address book id from list_addressbooks. Omit for the default."`
+	Addressbook string `json:"addressbook,omitempty" jsonschema:"Address book id from list_address_books. Omit for the default."`
 	Page        *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
 	PageSize    *int   `json:"pageSize,omitempty" jsonschema:"Contacts per page. Zero lists every contact."`
 	PageToken   string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous list_contacts result."`
@@ -61,13 +61,13 @@ type listContactsInput struct {
 
 type updateContactInput struct {
 	Account      string   `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Addressbook  string   `json:"addressbook,omitempty" jsonschema:"Address book id from list_addressbooks. Omit for the default."`
-	CardID       string   `json:"cardId" jsonschema:"Card id from list_contacts."`
+	Addressbook  string   `json:"addressbook,omitempty" jsonschema:"Address book id from list_address_books. Omit for the default."`
+	CardID       string   `json:"cardId" jsonschema:"Contact id from list_contacts."`
 	FullName     *string  `json:"fullName,omitempty" jsonschema:"Display name. An empty string clears it."`
 	GivenName    *string  `json:"givenName,omitempty" jsonschema:"Given name."`
 	FamilyName   *string  `json:"familyName,omitempty" jsonschema:"Family name."`
-	Emails       []string `json:"emails,omitempty" jsonschema:"Email addresses. Replaces the card's email list. A work: or home: prefix sets the type."`
-	Phones       []string `json:"phones,omitempty" jsonschema:"Phone numbers. Replaces the card's phone list. A work: or home: prefix sets the type."`
+	Emails       []string `json:"emails,omitempty" jsonschema:"Email addresses. Setting this replaces the whole email list. A work: or home: prefix sets the type."`
+	Phones       []string `json:"phones,omitempty" jsonschema:"Phone numbers. Setting this replaces the whole phone list. A work: or home: prefix sets the type."`
 	Title        *string  `json:"title,omitempty" jsonschema:"Job title."`
 	Organization *string  `json:"organization,omitempty" jsonschema:"Organization name."`
 	Note         *string  `json:"note,omitempty" jsonschema:"Free-form note."`

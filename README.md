@@ -13,13 +13,13 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 | Tool | Command |
 | --- | --- |
 | `list_accounts` | `account list` on all three, joined by name |
-| `list_mailboxes` | `himalaya mailbox list` |
-| `list_messages` | `himalaya envelope list` |
-| `read_message` | `himalaya message read` |
-| `search_messages` | `himalaya envelope search` |
-| `send_message` | `himalaya message compose --send` |
-| `delete_message` | `himalaya message delete` |
-| `move_message` | `himalaya message move` |
+| `list_email_folders` | `himalaya mailbox list` |
+| `list_emails` | `himalaya envelope list` |
+| `read_email` | `himalaya message read` |
+| `search_emails` | `himalaya envelope search` |
+| `send_email` | `himalaya message compose --send` |
+| `delete_email` | `himalaya message delete` |
+| `move_email` | `himalaya message move` |
 | `list_calendars` | `calendula calendar list` |
 | `list_events` | `calendula event list` |
 | `get_event` | `calendula event read` |
@@ -27,7 +27,7 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 | `create_event` | `calendula event add` |
 | `update_event` | `calendula event update` |
 | `delete_event` | `calendula event delete` |
-| `list_addressbooks` | `cardamum addressbook list` |
+| `list_address_books` | `cardamum addressbook list` |
 | `list_contacts` | `cardamum card list` |
 | `update_contact` | `cardamum card update` |
 
