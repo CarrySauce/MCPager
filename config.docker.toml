@@ -1,0 +1,16 @@
+# Config baked into the Docker image. No secrets.
+# The process serves plain HTTP on every interface so a published port,
+# or a tunnel such as cloudflared, can reach it.
+
+listen = "0.0.0.0:8080"
+path = "/mcp"
+allowed_origins = []
+
+[cli.himalaya]
+config = []
+
+[cli.calendula]
+config = []
+
+[cli.cardamum]
+config = []

@@ -77,6 +77,26 @@ make build
 
 `make test` fetches the CLIs, then runs `go test ./...`.
 
-`config.example.toml` listens on `127.0.0.1:8080`. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` for any browser client.
+`config.example.toml` listens on `127.0.0.1:8080`. `GET /health` is the unauthenticated health check. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` (or `MCPAGER_ALLOWED_ORIGINS`) for any browser client. The Docker image uses `config.docker.toml`, which listens on `0.0.0.0:8080`, and serves plain HTTP.
 
-Mail, calendar, and contacts tools are not implemented. Add them by executing the embedded CLIs through `internal/cli`. Keep account joining by name.
+## Tools
+
+Register new tools through `internal/cli.Runner.RunJSON`. Pass `--json`. Pass `-a <name>` when the call names one account. The runner prepends the repeated `-c` paths.
+
+| Tool | CLI command |
+| --- | --- |
+| `list_accounts` | `account list` on himalaya, calendula, and cardamum, joined in `internal/accounts` |
+| `list_mailboxes` | `himalaya mailbox list` |
+| `list_messages` | `himalaya envelope list` |
+| `read_message` | `himalaya message read` |
+| `send_message` | `himalaya message compose --send` |
+| `list_calendars` | `calendula calendar list` |
+| `list_events` | `calendula event list` |
+| `create_event` | `calendula event add` |
+| `list_addressbooks` | `cardamum addressbook list` |
+| `list_contacts` | `cardamum card list` |
+| `update_contact` | `cardamum card update` |
+
+Do not proxy `himalaya mcp`, `calendula mcp`, or `cardamum mcp`.
+
+CLI config paths come from the environment at runtime, not from the git tree. `MCPAGER_HIMALAYA_CONFIG`, `MCPAGER_CALENDULA_CONFIG`, and `MCPAGER_CARDAMUM_CONFIG` are files. The matching `*_CONFIG_TOML` variables are file bodies written to a private temp file. Do not commit those files, and do not put a password or the bearer token in this repo.

@@ -1,10 +1,30 @@
 # MCPager
 
-One static binary that serves MCP over Streamable HTTP and wraps the Pimalaya CLIs `himalaya`, `calendula`, and `cardamum`.
+One static binary that serves MCP over stateless Streamable HTTP and wraps the Pimalaya CLIs `himalaya`, `calendula`, and `cardamum`.
 
-Accounts are joined by name. `[accounts.work]` in each CLI's own config is the same account. The server does not speak IMAP, CalDAV, or CardDAV. Mail, calendar, and contacts tools are not in this tree yet. The process starts, checks the embedded CLI versions, and serves an empty tool list.
+Accounts are joined by name. `[accounts.work]` in each CLI's own config is the same account. The server does not speak IMAP, CalDAV, or CardDAV. It runs the pinned CLIs.
 
-Auth is the `MCPAGER_TOKEN` environment variable, sent as `Authorization: Bearer`. There is no OAuth. The example config has no secrets.
+Auth is the `MCPAGER_TOKEN` environment variable, sent as `Authorization: Bearer`. There is no OAuth. The example config has no secrets. Do not commit a CLI config, a password, or a token.
+
+## Tools
+
+Each tool runs that CLI with `--json` and, when the call names an account, `-a`. Config paths set below are repeated `-c` flags.
+
+| Tool | Command |
+| --- | --- |
+| `list_accounts` | `account list` on all three, joined by name |
+| `list_mailboxes` | `himalaya mailbox list` |
+| `list_messages` | `himalaya envelope list` |
+| `read_message` | `himalaya message read` |
+| `send_message` | `himalaya message compose --send` |
+| `list_calendars` | `calendula calendar list` |
+| `list_events` | `calendula event list` |
+| `create_event` | `calendula event add` |
+| `list_addressbooks` | `cardamum addressbook list` |
+| `list_contacts` | `cardamum card list` |
+| `update_contact` | `cardamum card update` |
+
+`list_accounts` keeps a name that appears in only one file. The other domains are null.
 
 ## Build
 
@@ -20,22 +40,96 @@ That runs `scripts/fetch-clis.py`, which checks each tarball against `build/clis
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/mcpager ./cmd/mcpager
 ```
 
-The three CLI binaries for this machine are embedded. They are not committed.
+The three CLI binaries for this machine are embedded. They are not committed. `make build` with `GOOS=linux GOARCH=amd64` embeds the linux amd64 builds.
 
 ```text
 make test
 ```
 
-## Run
+## Run locally
 
 ```text
 export MCPAGER_TOKEN='replace-with-a-long-random-token'
 ./dist/mcpager -config config.example.toml
 ```
 
-The example listens on `127.0.0.1:8080`. Clients POST to `http://127.0.0.1:8080/mcp`.
+The example listens on `127.0.0.1:8080`. Clients POST to `http://127.0.0.1:8080/mcp` with:
 
-Each CLI still reads its own configuration (`~/.config/himalaya/config.toml`, `~/.config/calendula/config.toml`, `~/.config/cardamum/config.toml`, or the XDG and `~/.*rc` layers documented in `AGENTS.md`). Optional `[cli.*.config]` entries in the MCPager file are extra `-c` paths for a later tool. They are empty in the example.
+```text
+Authorization: Bearer <MCPAGER_TOKEN>
+Accept: application/json, text/event-stream
+Content-Type: application/json
+```
+
+`GET /health` returns `ok` and does not require a token. That is the health check.
+
+Each CLI still reads its own configuration when no path is set (`~/.config/himalaya/config.toml`, `~/.config/calendula/config.toml`, `~/.config/cardamum/config.toml`, or the XDG and `~/.*rc` layers in `AGENTS.md`). Point MCPager at those files with either the config file or the environment variables below.
+
+## Your own data
+
+The process starts only when `MCPAGER_TOKEN` is set. It never reads a token from a file. Passwords and tokens for mail, calendars, and contacts belong in the three CLI configs, which you supply at runtime and do not commit.
+
+Use the same `[accounts.<name>]` in each file that should be one account. Copy the shape from the release sample, then fill in your servers:
+
+- himalaya: [v3.0.0 sample](https://github.com/pimalaya/himalaya/blob/v3.0.0/config.sample.toml)
+- calendula: [v1.0.0 sample](https://github.com/pimalaya/calendula/blob/v1.0.0/config.sample.toml)
+- cardamum: [v1.0.0 sample](https://github.com/pimalaya/cardamum/blob/v1.0.0/config.sample.toml)
+
+Prefer `password.command = "printenv HIMALAYA_IMAP_PASSWORD"` (and the same for the other CLIs) so the secret is a separate variable the CLI prints. A `password.raw` value also works if it lives only in the runtime config.
+
+Minimal shape, with no real secret:
+
+```toml
+[accounts.work]
+default = true
+email = "you@example.com"
+
+imap.server = "imap.example.com"
+imap.sasl.plain.username = "you@example.com"
+imap.sasl.plain.password.command = "printenv HIMALAYA_IMAP_PASSWORD"
+
+smtp.server = "smtp.example.com"
+smtp.sasl.plain.username = "you@example.com"
+smtp.sasl.plain.password.command = "printenv HIMALAYA_SMTP_PASSWORD"
+```
+
+Calendula uses `caldav.server` and `caldav.auth.basic`. Cardamum uses `carddav.server` and `carddav.auth.basic`. Set `calendar.default` and `addressbook.default` when event and card commands should run without an id.
+
+### Config paths
+
+Set one of these for each CLI. Setting both the path and the body for the same CLI is an error. When neither is set, `[cli.<name>].config` in the MCPager file is used, and an empty list leaves that CLI's own search.
+
+| CLI | Path | File contents |
+| --- | --- | --- |
+| himalaya | `MCPAGER_HIMALAYA_CONFIG` | `MCPAGER_HIMALAYA_CONFIG_TOML` |
+| calendula | `MCPAGER_CALENDULA_CONFIG` | `MCPAGER_CALENDULA_CONFIG_TOML` |
+| cardamum | `MCPAGER_CARDAMUM_CONFIG` | `MCPAGER_CARDAMUM_CONFIG_TOML` |
+
+A path must be an existing file. A body is written to a private temp file, mode `0600`, and passed as `-c`.
+
+## Docker
+
+The image is one static linux/amd64 binary with the pinned CLIs embedded. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS.
+
+```text
+docker build -t mcpager .
+docker run --rm -p 8080:8080 \
+  -e MCPAGER_TOKEN='replace-with-a-long-random-token' \
+  -e MCPAGER_HIMALAYA_CONFIG=/cli/himalaya.toml \
+  -e MCPAGER_CALENDULA_CONFIG=/cli/calendula.toml \
+  -e MCPAGER_CARDAMUM_CONFIG=/cli/cardamum.toml \
+  -v "$PWD/private:/cli:ro" \
+  mcpager
+```
+
+`private/` holds the three CLI configs and is not part of the image. The `*_CONFIG_TOML` variables are the other way to pass those files: the process writes each body to a temp file. Set the passwords with `printenv`, as above, in the same `docker run`.
+
+- `GET http://127.0.0.1:8080/health` returns `ok` and needs no token.
+- `POST http://127.0.0.1:8080/mcp` with `Authorization: Bearer <MCPAGER_TOKEN>`, `Accept: application/json, text/event-stream`, and `Content-Type: application/json`.
+
+A client speaking MCP revision `2026-07-28` also sends `MCP-Protocol-Version: 2026-07-28` and `Mcp-Method` set to the JSON-RPC method. `tools/call` also sends `Mcp-Name` set to the tool name.
+
+To reach the server from outside the machine later, point cloudflared or a similar tunnel at `http://127.0.0.1:8080`. The process stays plain HTTP.
 
 ## Layout
 

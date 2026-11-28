@@ -13,6 +13,7 @@ import (
 	"github.com/CarrySauce/mcpager/internal/cli"
 	"github.com/CarrySauce/mcpager/internal/config"
 	"github.com/CarrySauce/mcpager/internal/server"
+	"github.com/CarrySauce/mcpager/internal/tools"
 )
 
 func main() {
@@ -28,6 +29,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	cfg, cleanupConfigs, err := config.ResolveRuntime(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer cleanupConfigs()
 
 	runner, err := cli.Materialize(cfg.CLIConfigPaths())
 	if err != nil {
@@ -45,6 +51,7 @@ func main() {
 		Name:    "mcpager",
 		Version: "0.1.0",
 	}, nil)
+	tools.Register(mcpServer, runner)
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{
