@@ -1,0 +1,82 @@
+# MCPager
+
+Remote MCP server that wraps three Pimalaya CLIs. Read this before adding tools.
+
+## What this server is
+
+One static Go binary. It embeds pinned release builds of:
+
+- `himalaya` for email (`pimalaya/himalaya` v3.0.0)
+- `calendula` for calendars (`pimalaya/calendula` v1.0.0)
+- `cardamum` for contacts (`pimalaya/cardamum` v1.0.0)
+
+Those names are the real repositories. Wrap the CLIs. Do not reimplement IMAP, SMTP, JMAP, CalDAV, CardDAV, Google, or Microsoft APIs. Do not vendor their source trees. Do not proxy `himalaya mcp`, `calendula mcp`, or `cardamum mcp`. Those are per-CLI stdio servers. This process is the remote server.
+
+## Accounts
+
+The join key is the account name. The same string in each CLI's own config, for example `work` or `personal`, is one account.
+
+Each CLI loads its own file. They do not share one TOML file.
+
+- himalaya: `$XDG_CONFIG_HOME/himalaya/config.toml`, then `$HOME/.config/himalaya/config.toml`, then `$HOME/.himalayarc`
+- calendula: `$XDG_CONFIG_HOME/calendula/config.toml`, then `$HOME/.config/calendula/config.toml`, then `$HOME/.calendularc`
+- cardamum: `$XDG_CONFIG_HOME/cardamum/config.toml`, then `$HOME/.config/cardamum/config.toml`, then `$HOME/.cardamumrc`
+
+`[accounts.<name>]` is the account. `default = true` is the CLI default when `-a` is omitted. `pimdir.account` is a name inside a pimdir store, not the join key.
+
+List every account (the list command prints every block; it does not filter on `-a`):
+
+```text
+himalaya --json account list
+calendula --json account list
+cardamum --json account list
+```
+
+Run one operation on one account:
+
+```text
+himalaya --json -a work envelope list
+calendula --json -a work event list
+cardamum --json -a work card list
+```
+
+Pass `--json`. Pass `-a <name>` when the tool targets one account. When MCPager config sets `[cli.<name>].config`, pass those paths as repeated `-c` flags, first path first. Leave them empty to use the CLI default search. The JSON list shape is `{"accounts":[{"name","default","backends","notBuilt"}]}`.
+
+A name present in only one CLI is still that account. The other domains are absent.
+
+## Transport and auth
+
+Streamable HTTP, MCP revision `2026-07-28`, stateless. Endpoint default `/mcp`. POST only. Do not add the legacy SSE transport.
+
+Auth is a static bearer token and nothing else. No OAuth.
+
+- Token: environment variable `MCPAGER_TOKEN`
+- Header: `Authorization: Bearer <token>`
+- Do not put the token, a password, or a CLI secret in a config file
+- `allowed_origins` rejects a browser `Origin` that is not listed. Missing `Origin` stays allowed
+
+The Go handler is `mcp.NewStreamableHTTPHandler` with `Stateless: true` and `JSONResponse: true` (`github.com/modelcontextprotocol/go-sdk` v1.8.0). Do not import the SDK's OAuth packages.
+
+## Embed pinned binaries
+
+Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. `go:embed` embeds the lock copy and the three binaries. At startup the process copies them out and runs `--version`. The printed version must match the lock or the process exits.
+
+Do not commit `internal/cli/bin/` or `build/cache/`. Do not bump a CLI version without downloading the new asset, recording its sha256, and re-running the version check.
+
+Asset names look like `himalaya.x86_64-linux.tgz`. Windows uses the `.tgz` whose member is `himalaya.exe`, not the `.zip`.
+
+## Build and run
+
+Go 1.25 or newer (the SDK's `go.mod` says `go 1.25.0`).
+
+```text
+export MCPAGER_TOKEN='replace-with-a-long-random-token'
+make build
+./dist/mcpager -config config.example.toml
+```
+
+`make test` fetches the CLIs, then runs `go test ./...`.
+
+`config.example.toml` listens on `127.0.0.1:8080`. Change `listen` only when the process should be reachable off the machine, and set `allowed_origins` for any browser client.
+
+Mail, calendar, and contacts tools are not implemented. Add them by executing the embedded CLIs through `internal/cli`. Keep account joining by name.

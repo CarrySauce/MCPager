@@ -1,0 +1,197 @@
+{
+  "verified": "Each tarball was downloaded on 2026-11-28 and its sha256 matched the GitHub release asset digest. Windows .zip assets exist and are not pinned; install.sh and this build use the .tgz.",
+  "clis": [
+    {
+      "name": "himalaya",
+      "version": "v3.0.0",
+      "repository": "https://github.com/pimalaya/himalaya",
+      "published": "2026-11-26T17:26:36Z",
+      "targets": {
+        "x86_64-linux": {
+          "asset": "himalaya.x86_64-linux.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-linux.tgz",
+          "sha256": "508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b",
+          "size": 10142043,
+          "member": "himalaya"
+        },
+        "aarch64-linux": {
+          "asset": "himalaya.aarch64-linux.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.aarch64-linux.tgz",
+          "sha256": "2045bb610f8c6829866a5f89f5e0e91606c3612c66533ff93c7eebbf36c1815f",
+          "size": 9424130,
+          "member": "himalaya"
+        },
+        "armv6l-linux": {
+          "asset": "himalaya.armv6l-linux.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.armv6l-linux.tgz",
+          "sha256": "756394a7dd18c5a59ea45037bef37c08d0133bf351a8227f9688ae3045885d62",
+          "size": 9700017,
+          "member": "himalaya"
+        },
+        "armv7l-linux": {
+          "asset": "himalaya.armv7l-linux.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.armv7l-linux.tgz",
+          "sha256": "96ff7fde676c09da9f6eb366b25ad4ac0598c241fb5afc92984dc57416eb1421",
+          "size": 9585652,
+          "member": "himalaya"
+        },
+        "i686-linux": {
+          "asset": "himalaya.i686-linux.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.i686-linux.tgz",
+          "sha256": "db8303cb95f36ab40bfe128b323e84f0ccb6af3602f96f6a551831966bbb989c",
+          "size": 9624661,
+          "member": "himalaya"
+        },
+        "x86_64-darwin": {
+          "asset": "himalaya.x86_64-darwin.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-darwin.tgz",
+          "sha256": "1e25542b573d23072b03cf24869ecf44daad33ed5813f8fd4d6f8ca905e3c882",
+          "size": 9932825,
+          "member": "himalaya"
+        },
+        "aarch64-darwin": {
+          "asset": "himalaya.aarch64-darwin.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.aarch64-darwin.tgz",
+          "sha256": "9668e824c7d518ce0db4f01a10aa2f6a8d6c631b03a4ad20c4aba58f19d85ccb",
+          "size": 8826972,
+          "member": "himalaya"
+        },
+        "x86_64-windows": {
+          "asset": "himalaya.x86_64-windows.tgz",
+          "url": "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-windows.tgz",
+          "sha256": "07c8dcd7d5b01788661d3a2cb23aa4d683b14ff737370dad230df1a98480c103",
+          "size": 9935612,
+          "member": "himalaya.exe"
+        }
+      }
+    },
+    {
+      "name": "calendula",
+      "version": "v1.0.0",
+      "repository": "https://github.com/pimalaya/calendula",
+      "published": "2026-11-26T14:44:20Z",
+      "targets": {
+        "x86_64-linux": {
+          "asset": "calendula.x86_64-linux.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.x86_64-linux.tgz",
+          "sha256": "e54d1b909e5100d8ab074c84f30a9252c22e69ce06af85def9ef8f5c076e0472",
+          "size": 7162314,
+          "member": "calendula"
+        },
+        "aarch64-linux": {
+          "asset": "calendula.aarch64-linux.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.aarch64-linux.tgz",
+          "sha256": "5066e58e6cfb557a1449bc68f651bed9e225995423b70c672d670cbdb8fc89ec",
+          "size": 6665268,
+          "member": "calendula"
+        },
+        "armv6l-linux": {
+          "asset": "calendula.armv6l-linux.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.armv6l-linux.tgz",
+          "sha256": "68af3ad2a5fd4bca8c73dd42a5665cc10c4de009ab7a01298ff8d38aecb37c5e",
+          "size": 6760828,
+          "member": "calendula"
+        },
+        "armv7l-linux": {
+          "asset": "calendula.armv7l-linux.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.armv7l-linux.tgz",
+          "sha256": "fc39fff51b559dadc390cd3d71bca7fc6bced3c56af5206db0827f065e341528",
+          "size": 6671368,
+          "member": "calendula"
+        },
+        "i686-linux": {
+          "asset": "calendula.i686-linux.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.i686-linux.tgz",
+          "sha256": "030648ce3d8d3f3574be31d88a5e4e62d465c3d4cecb50ef6da66cdb18eb93a9",
+          "size": 6845669,
+          "member": "calendula"
+        },
+        "x86_64-darwin": {
+          "asset": "calendula.x86_64-darwin.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.x86_64-darwin.tgz",
+          "sha256": "7a721ac35ef88de847248b2d4ebc046d425e53b0bdf2f01fde3bad0c9a22e9b3",
+          "size": 6907772,
+          "member": "calendula"
+        },
+        "aarch64-darwin": {
+          "asset": "calendula.aarch64-darwin.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.aarch64-darwin.tgz",
+          "sha256": "0d7ea2ee5432f811d5d2a35d41e3f02df3607013ecc69c2aaebf4c0dfa2f0867",
+          "size": 6173610,
+          "member": "calendula"
+        },
+        "x86_64-windows": {
+          "asset": "calendula.x86_64-windows.tgz",
+          "url": "https://github.com/pimalaya/calendula/releases/download/v1.0.0/calendula.x86_64-windows.tgz",
+          "sha256": "e11976c48fd61071e7d7b7f10d1b0e387e7bbd1b240ba67e7ced5781916066ea",
+          "size": 6852373,
+          "member": "calendula.exe"
+        }
+      }
+    },
+    {
+      "name": "cardamum",
+      "version": "v1.0.0",
+      "repository": "https://github.com/pimalaya/cardamum",
+      "published": "2026-11-26T14:42:39Z",
+      "targets": {
+        "x86_64-linux": {
+          "asset": "cardamum.x86_64-linux.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.x86_64-linux.tgz",
+          "sha256": "a8525dcbb3cd2e1a34c512cc4e73f3ff72fd8dbd351814205e6f00a99b8fe124",
+          "size": 6604213,
+          "member": "cardamum"
+        },
+        "aarch64-linux": {
+          "asset": "cardamum.aarch64-linux.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.aarch64-linux.tgz",
+          "sha256": "d022b47bc8546da546aa4ec4bf3ca2d1838e6284268ce9e919bf45c712605a6a",
+          "size": 6147079,
+          "member": "cardamum"
+        },
+        "armv6l-linux": {
+          "asset": "cardamum.armv6l-linux.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.armv6l-linux.tgz",
+          "sha256": "0475d22019a52aacdad8b79044b8dbebce284b346faaecdbac826476705805f1",
+          "size": 6209868,
+          "member": "cardamum"
+        },
+        "armv7l-linux": {
+          "asset": "cardamum.armv7l-linux.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.armv7l-linux.tgz",
+          "sha256": "f9d5f7ce8e29bd0b7487de0c4a147841391791218a829e67a0910462e4a6c52d",
+          "size": 6139648,
+          "member": "cardamum"
+        },
+        "i686-linux": {
+          "asset": "cardamum.i686-linux.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.i686-linux.tgz",
+          "sha256": "afd991dc9204f22ffe32fb7decb23594b8342551dfd4858dd5e59a475dc8f5c6",
+          "size": 6313575,
+          "member": "cardamum"
+        },
+        "x86_64-darwin": {
+          "asset": "cardamum.x86_64-darwin.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.x86_64-darwin.tgz",
+          "sha256": "091f98254f83806790dd1bae498491b20c06de7a38eb47a534e2743aaa01f036",
+          "size": 6418391,
+          "member": "cardamum"
+        },
+        "aarch64-darwin": {
+          "asset": "cardamum.aarch64-darwin.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.aarch64-darwin.tgz",
+          "sha256": "bb71ccd1dec6384f37c09bb4abfc4112a9dac6caa56bc44c207dcc307952524c",
+          "size": 5714455,
+          "member": "cardamum"
+        },
+        "x86_64-windows": {
+          "asset": "cardamum.x86_64-windows.tgz",
+          "url": "https://github.com/pimalaya/cardamum/releases/download/v1.0.0/cardamum.x86_64-windows.tgz",
+          "sha256": "b3685d7aea974fe1e41bce9c59636f50347e0fa1500101524c64ad71bb563ff1",
+          "size": 6367100,
+          "member": "cardamum.exe"
+        }
+      }
+    }
+  ]
+}

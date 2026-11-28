@@ -1,0 +1,6 @@
+/dist/
+/internal/cli/bin/
+/build/cache/
+/mcpager
+*.exe
+*.test

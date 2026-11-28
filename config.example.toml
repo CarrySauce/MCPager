@@ -1,0 +1,23 @@
+# MCPager example. No secrets live in this file.
+# Set the bearer token in the environment: MCPAGER_TOKEN.
+
+# Loopback by default. Change this only to host the process.
+listen = "127.0.0.1:8080"
+
+# Streamable HTTP endpoint. Clients POST JSON-RPC here.
+path = "/mcp"
+
+# Browser Origin values to accept. A request with no Origin is accepted.
+# A present Origin that is not listed is rejected.
+allowed_origins = []
+
+# Extra -c files for each CLI, first path first. Empty uses that CLI's
+# own default search. The same [accounts.<name>] in each CLI is one account.
+[cli.himalaya]
+config = []
+
+[cli.calendula]
+config = []
+
+[cli.cardamum]
+config = []
