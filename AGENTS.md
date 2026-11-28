@@ -87,16 +87,18 @@ Register new tools through `internal/cli.Runner.RunJSON`. Pass `--json`. Pass `-
 
 Descriptions, field descriptions, and the server Instructions string are what the model sees. Later tools must not put CLI names back into descriptions, and must not put flag spellings there either. Keep the command mapping in this table and in the code comments. A tool that writes is named in Instructions and gets a destructive hint. Reads and searches stay read-only.
 
+The vocabulary in that text is email, folder, event, contact, and account. Each description is one sentence. The mail CLI still says mailbox; the tool argument is folder, and it maps to the same flag. An address book is two words (`list_address_books`).
+
 | Tool | CLI command |
 | --- | --- |
 | `list_accounts` | `account list` on himalaya, calendula, and cardamum, joined in `internal/accounts` |
-| `list_mailboxes` | `himalaya mailbox list` |
-| `list_messages` | `himalaya envelope list` |
-| `read_message` | `himalaya message read` |
-| `search_messages` | `himalaya envelope search` |
-| `send_message` | `himalaya message compose --send` |
-| `delete_message` | `himalaya message delete` |
-| `move_message` | `himalaya message move` (`--from` is the source mailbox, `--to` the destination) |
+| `list_email_folders` | `himalaya mailbox list` |
+| `list_emails` | `himalaya envelope list` |
+| `read_email` | `himalaya message read` |
+| `search_emails` | `himalaya envelope search` |
+| `send_email` | `himalaya message compose --send` |
+| `delete_email` | `himalaya message delete` |
+| `move_email` | `himalaya message move` (`--from` is the source folder, `--to` the destination) |
 | `list_calendars` | `calendula calendar list` |
 | `list_events` | `calendula event list` |
 | `get_event` | `calendula event read` |
@@ -104,7 +106,7 @@ Descriptions, field descriptions, and the server Instructions string are what th
 | `create_event` | `calendula event add` |
 | `update_event` | `calendula event update` |
 | `delete_event` | `calendula event delete` |
-| `list_addressbooks` | `cardamum addressbook list` |
+| `list_address_books` | `cardamum addressbook list` |
 | `list_contacts` | `cardamum card list` |
 | `update_contact` | `cardamum card update` |
 

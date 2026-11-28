@@ -53,7 +53,7 @@ func registerCalendar(server *mcp.Server, runner *cli.Runner) {
 	// it; only a pimdir backend serves it. query is one string the CLI parses.
 	add(server, &mcp.Tool{
 		Name:        "search_events",
-		Description: "Search the events of one account.",
+		Description: "Search events on a local pimdir calendar, which iCloud and Google calendars do not serve.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, in searchEventsInput) (any, error) {
 		args, err := searchEventArgs(in)
@@ -81,7 +81,7 @@ func registerCalendar(server *mcp.Server, runner *cli.Runner) {
 	// both be set.
 	add(server, &mcp.Tool{
 		Name:        "update_event",
-		Description: "Change an event, writing only the fields that are set.",
+		Description: "Change an event, writing only the fields that are set, with end and duration mutually exclusive.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, in updateEventInput) (any, error) {
 		args, err := updateEventArgs(in)
@@ -123,7 +123,7 @@ type eventRefInput struct {
 
 type searchEventsInput struct {
 	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Calendar  string `json:"calendar,omitempty" jsonschema:"Calendar id. Omit to search every calendar of the account."`
+	Calendar  string `json:"calendar,omitempty" jsonschema:"Calendar id of a local pimdir calendar. Omit to search every one. iCloud and Google calendars do not serve search."`
 	Query     string `json:"query" jsonschema:"Words and phrases, plus summary, location, and date terms such as summary:standup or date:2026-12, combined with and, or, and not."`
 	Page      *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
 	PageSize  *int   `json:"pageSize,omitempty" jsonschema:"Events per page. Zero lists every event."`

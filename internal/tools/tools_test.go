@@ -30,7 +30,7 @@ func TestArgGuards(t *testing.T) {
 	if _, err := withAccount("-work", "envelope", "list"); err == nil {
 		t.Fatal("account starting with a dash was accepted")
 	}
-	if _, err := sendMessageArgs(sendMessageInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}); err == nil {
+	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}); err == nil {
 		t.Fatal("save and noSave together were accepted")
 	}
 	if _, err := createEventArgs(createEventInput{Summary: "x", Start: "2026-12-01", End: "2026-12-02", Duration: "P1D"}); err == nil {
@@ -46,10 +46,10 @@ func TestArgGuards(t *testing.T) {
 	if _, err := updateEventArgs(updateEventInput{EventID: "id"}); err == nil {
 		t.Fatal("event update with no fields was accepted")
 	}
-	if _, err := searchMessageArgs(searchMessagesInput{}); err == nil {
-		t.Fatal("empty message query was accepted")
+	if _, err := searchEmailArgs(searchEmailsInput{}); err == nil {
+		t.Fatal("empty email query was accepted")
 	}
-	if _, err := moveMessageArgs(moveMessageInput{MessageID: "id"}); err == nil {
+	if _, err := moveEmailArgs(moveEmailInput{MessageID: "id"}); err == nil {
 		t.Fatal("move without a destination was accepted")
 	}
 }
@@ -199,7 +199,7 @@ addressbook.default = "people"
 		t.Fatalf("unavailable: %+v", joined.Unavailable)
 	}
 
-	messages := callTool(t, ts.URL, "list_messages", map[string]any{"account": "work"})
+	messages := callTool(t, ts.URL, "list_emails", map[string]any{"account": "work"})
 	envelopes := messages["envelopes"].([]any)
 	if len(envelopes) != 1 {
 		t.Fatalf("envelopes: %#v", messages)
@@ -208,44 +208,44 @@ addressbook.default = "people"
 	if env["subject"] != "Hello from the fixture" {
 		t.Fatalf("subject: %#v", env)
 	}
-	read := callTool(t, ts.URL, "read_message", map[string]any{
+	read := callTool(t, ts.URL, "read_email", map[string]any{
 		"account":   "work",
 		"messageId": env["id"],
 	})
 	if !strings.Contains(read["text"].(string), "This is the body.") {
 		t.Fatalf("body: %#v", read["text"])
 	}
-	searched := callTool(t, ts.URL, "search_messages", map[string]any{
+	searched := callTool(t, ts.URL, "search_emails", map[string]any{
 		"account": "work",
 		"query":   "subject:Hello",
 	})
 	if len(searched["envelopes"].([]any)) != 1 {
 		t.Fatalf("search: %#v", searched)
 	}
-	moved := callTool(t, ts.URL, "move_message", map[string]any{
+	moved := callTool(t, ts.URL, "move_email", map[string]any{
 		"account":     "work",
-		"mailbox":     "INBOX",
+		"folder":      "INBOX",
 		"destination": "Sent",
 		"messageId":   env["id"],
 	})
 	if moved["count"] != float64(1) {
 		t.Fatalf("move: %#v", moved)
 	}
-	sentBox := callTool(t, ts.URL, "list_messages", map[string]any{
+	sentBox := callTool(t, ts.URL, "list_emails", map[string]any{
 		"account": "work",
-		"mailbox": "Sent",
+		"folder":  "Sent",
 	})
 	movedID := sentBox["envelopes"].([]any)[0].(map[string]any)["id"]
-	deletedMsg := callTool(t, ts.URL, "delete_message", map[string]any{
+	deletedMsg := callTool(t, ts.URL, "delete_email", map[string]any{
 		"account":   "work",
-		"mailbox":   "Sent",
+		"folder":    "Sent",
 		"messageId": movedID,
 	})
 	if deletedMsg["count"] != float64(1) {
 		t.Fatalf("delete message: %#v", deletedMsg)
 	}
 
-	sent := callTool(t, ts.URL, "send_message", map[string]any{
+	sent := callTool(t, ts.URL, "send_email", map[string]any{
 		"account": "work",
 		"to":      []string{"ada@example.com"},
 		"subject": "Note from mcpager",
@@ -326,7 +326,7 @@ addressbook.default = "people"
 		t.Fatalf("delete event: %#v", removed)
 	}
 
-	books := callTool(t, ts.URL, "list_addressbooks", map[string]any{"account": "work"})
+	books := callTool(t, ts.URL, "list_address_books", map[string]any{"account": "work"})
 	if len(books["addressbooks"].([]any)) != 1 {
 		t.Fatalf("addressbooks: %#v", books)
 	}
@@ -350,7 +350,7 @@ addressbook.default = "people"
 	}
 
 	bad := call(t, ts.URL, "tools/call", map[string]any{
-		"name":      "list_mailboxes",
+		"name":      "list_email_folders",
 		"arguments": map[string]any{"account": "-nope"},
 	})
 	if bad["isError"] != true {
@@ -360,7 +360,7 @@ addressbook.default = "people"
 
 func TestDescriptionsOmitCLINames(t *testing.T) {
 	ctx := context.Background()
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "mcpager", Version: "0.2.0"}, &mcp.ServerOptions{
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "mcpager", Version: "0.3.0"}, &mcp.ServerOptions{
 		Instructions: Instructions,
 	})
 	Register(mcpServer, nil)
@@ -389,17 +389,45 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 	}
 	names := make([]string, 0, len(listed.Tools))
 	writes := map[string]bool{
-		"send_message":   true,
-		"delete_message": true,
-		"move_message":   true,
+		"send_email":     true,
+		"delete_email":   true,
+		"move_email":     true,
 		"create_event":   true,
 		"update_event":   true,
 		"delete_event":   true,
 		"update_contact": true,
 	}
+	folderTools := map[string]bool{
+		"list_emails":   true,
+		"read_email":    true,
+		"search_emails": true,
+		"delete_email":  true,
+		"move_email":    true,
+	}
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 		assertNoCLI(t, tool.Name, tool.Description)
+		if strings.Count(tool.Description, ".") != 1 {
+			t.Errorf("%s description is not one sentence: %s", tool.Name, tool.Description)
+		}
+		props := schemaProperties(t, tool)
+		if _, ok := props["mailbox"]; ok {
+			t.Errorf("%s schema still has mailbox", tool.Name)
+		}
+		if folderTools[tool.Name] {
+			folder, ok := props["folder"].(map[string]any)
+			if !ok {
+				t.Errorf("%s schema has no folder", tool.Name)
+			} else if !strings.Contains(fmt.Sprint(folder["description"]), "Inbox") {
+				t.Errorf("%s folder description = %#v", tool.Name, folder["description"])
+			}
+		}
+		if tool.Name == "read_email" || tool.Name == "delete_email" || tool.Name == "move_email" {
+			id, _ := props["messageId"].(map[string]any)
+			if id["description"] != "Email id returned by list_emails." {
+				t.Errorf("%s messageId = %#v", tool.Name, props["messageId"])
+			}
+		}
 		raw, err := json.Marshal(tool)
 		if err != nil {
 			t.Fatal(err)
@@ -430,17 +458,23 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 func TestMailAndEventArgv(t *testing.T) {
 	page := 2
 	size := 10
-	got, err := searchMessageArgs(searchMessagesInput{
+	got, err := listEmailArgs(listEmailsInput{Account: "work"})
+	mustArgs(t, got, err, "-a", "work", "envelope", "list")
+	got, err = listEmailArgs(listEmailsInput{Account: "work", Folder: "INBOX"})
+	mustArgs(t, got, err, "-a", "work", "envelope", "list", "--mailbox=INBOX")
+	got, err = searchEmailArgs(searchEmailsInput{
 		Account:  "work",
-		Mailbox:  "INBOX",
+		Folder:   "INBOX",
 		Query:    "from:ada subject:hi",
 		Page:     &page,
 		PageSize: &size,
 	})
 	mustArgs(t, got, err, "-a", "work", "envelope", "search", "--mailbox=INBOX", "--page=2", "--page-size=10", "--", "from:ada subject:hi")
-	got, err = deleteMessageArgs(readMessageInput{Account: "work", Mailbox: "INBOX", MessageID: "42"})
+	got, err = readEmailArgs(readEmailInput{Account: "work", Folder: "INBOX", MessageID: "42"})
+	mustArgs(t, got, err, "-a", "work", "message", "read", "--mailbox=INBOX", "--", "42")
+	got, err = deleteEmailArgs(readEmailInput{Account: "work", Folder: "INBOX", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
-	got, err = moveMessageArgs(moveMessageInput{Account: "work", Mailbox: "INBOX", Destination: "Archive", MessageID: "42"})
+	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
 
 	got, err = getEventArgs(eventRefInput{Account: "work", Calendar: "personal", EventID: "evt-1"})
@@ -459,6 +493,26 @@ func TestMailAndEventArgv(t *testing.T) {
 	mustArgs(t, got, err, "-a", "work", "event", "update", "--calendar=personal", "--summary=Standup", "--location=Room", "--", "evt-1")
 	got, err = searchEventArgs(searchEventsInput{Account: "work", Calendar: "personal", Query: "summary:standup"})
 	mustArgs(t, got, err, "-a", "work", "event", "search", "--calendar=personal", "--", "summary:standup")
+}
+
+func schemaProperties(t *testing.T, tool *mcp.Tool) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("%s schema: %v\n%s", tool.Name, err, raw)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	if props == nil {
+		if schema["type"] == "object" {
+			return map[string]any{}
+		}
+		t.Fatalf("%s schema has no properties: %s", tool.Name, raw)
+	}
+	return props
 }
 
 func mustArgs(t *testing.T, got []string, err error, want ...string) {
