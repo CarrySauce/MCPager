@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,19 @@ func TestArgGuards(t *testing.T) {
 	if _, err := updateContactArgs(updateContactInput{CardID: "id"}); err == nil {
 		t.Fatal("update with no fields was accepted")
 	}
+	end, duration := "2026-12-02", "P1D"
+	if _, err := updateEventArgs(updateEventInput{EventID: "id", End: &end, Duration: &duration}); err == nil {
+		t.Fatal("update end and duration together were accepted")
+	}
+	if _, err := updateEventArgs(updateEventInput{EventID: "id"}); err == nil {
+		t.Fatal("event update with no fields was accepted")
+	}
+	if _, err := searchMessageArgs(searchMessagesInput{}); err == nil {
+		t.Fatal("empty message query was accepted")
+	}
+	if _, err := moveMessageArgs(moveMessageInput{MessageID: "id"}); err == nil {
+		t.Fatal("move without a destination was accepted")
+	}
 }
 
 func TestToolsOnLocalStores(t *testing.T) {
@@ -47,7 +61,7 @@ func TestToolsOnLocalStores(t *testing.T) {
 	smtpAddr, smtpBody := startSMTP(t)
 	root := t.TempDir()
 	mail := filepath.Join(root, "mail")
-	for _, box := range []string{"INBOX", "Sent"} {
+	for _, box := range []string{"INBOX", "Sent", "Trash"} {
 		for _, sub := range []string{"cur", "new", "tmp"} {
 			if err := os.MkdirAll(filepath.Join(mail, box, sub), 0o755); err != nil {
 				t.Fatal(err)
@@ -88,6 +102,7 @@ maildir.root = %q
 maildir.layout = "fs"
 smtp.server = "smtp://%s"
 message.send.save-copy = false
+mailbox.alias.trash = "Trash"
 
 [accounts.mailonly]
 email = "mailonly@example.com"
@@ -200,6 +215,35 @@ addressbook.default = "people"
 	if !strings.Contains(read["text"].(string), "This is the body.") {
 		t.Fatalf("body: %#v", read["text"])
 	}
+	searched := callTool(t, ts.URL, "search_messages", map[string]any{
+		"account": "work",
+		"query":   "subject:Hello",
+	})
+	if len(searched["envelopes"].([]any)) != 1 {
+		t.Fatalf("search: %#v", searched)
+	}
+	moved := callTool(t, ts.URL, "move_message", map[string]any{
+		"account":     "work",
+		"mailbox":     "INBOX",
+		"destination": "Sent",
+		"messageId":   env["id"],
+	})
+	if moved["count"] != float64(1) {
+		t.Fatalf("move: %#v", moved)
+	}
+	sentBox := callTool(t, ts.URL, "list_messages", map[string]any{
+		"account": "work",
+		"mailbox": "Sent",
+	})
+	movedID := sentBox["envelopes"].([]any)[0].(map[string]any)["id"]
+	deletedMsg := callTool(t, ts.URL, "delete_message", map[string]any{
+		"account":   "work",
+		"mailbox":   "Sent",
+		"messageId": movedID,
+	})
+	if deletedMsg["count"] != float64(1) {
+		t.Fatalf("delete message: %#v", deletedMsg)
+	}
 
 	sent := callTool(t, ts.URL, "send_message", map[string]any{
 		"account": "work",
@@ -246,6 +290,41 @@ addressbook.default = "people"
 	if !found {
 		t.Fatalf("events: %#v", events)
 	}
+	got := callTool(t, ts.URL, "get_event", map[string]any{
+		"account":  "work",
+		"calendar": "personal",
+		"eventId":  created["id"],
+	})
+	if got["events"].([]any)[0].(map[string]any)["summary"] != "Standup" {
+		t.Fatalf("get event: %#v", got)
+	}
+	updatedEvent := callTool(t, ts.URL, "update_event", map[string]any{
+		"account":  "work",
+		"calendar": "personal",
+		"eventId":  created["id"],
+		"summary":  "Standup later",
+	})
+	if updatedEvent["id"] != created["id"] {
+		t.Fatalf("update event: %#v", updatedEvent)
+	}
+	events = callTool(t, ts.URL, "list_events", map[string]any{
+		"account":  "work",
+		"calendar": "personal",
+		"from":     "2026-12-01",
+		"to":       "2026-12-01",
+	})
+	kept := events["events"].([]any)[0].(map[string]any)
+	if kept["summary"] != "Standup later" || kept["description"] != "Daily" {
+		t.Fatalf("updated event: %#v", kept)
+	}
+	removed := callTool(t, ts.URL, "delete_event", map[string]any{
+		"account":  "work",
+		"calendar": "personal",
+		"eventId":  created["id"],
+	})
+	if removed["id"] != created["id"] {
+		t.Fatalf("delete event: %#v", removed)
+	}
 
 	books := callTool(t, ts.URL, "list_addressbooks", map[string]any{"account": "work"})
 	if len(books["addressbooks"].([]any)) != 1 {
@@ -276,6 +355,151 @@ addressbook.default = "people"
 	})
 	if bad["isError"] != true {
 		t.Fatalf("dash account: %#v", bad)
+	}
+}
+
+func TestDescriptionsOmitCLINames(t *testing.T) {
+	ctx := context.Background()
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "mcpager", Version: "0.2.0"}, &mcp.ServerOptions{
+		Instructions: Instructions,
+	})
+	Register(mcpServer, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := mcpServer.Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	clientSession, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = clientSession.Close() })
+
+	init := clientSession.InitializeResult()
+	if init == nil || init.Instructions != Instructions {
+		t.Fatalf("instructions: %#v", init)
+	}
+	assertNoCLI(t, "instructions", Instructions)
+
+	listed, err := clientSession.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(listed.Tools))
+	writes := map[string]bool{
+		"send_message":   true,
+		"delete_message": true,
+		"move_message":   true,
+		"create_event":   true,
+		"update_event":   true,
+		"delete_event":   true,
+		"update_contact": true,
+	}
+	for _, tool := range listed.Tools {
+		names = append(names, tool.Name)
+		assertNoCLI(t, tool.Name, tool.Description)
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var obj any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatal(err)
+		}
+		walkDescriptions(t, tool.Name, obj)
+		if writes[tool.Name] {
+			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint || tool.Annotations.ReadOnlyHint {
+				t.Errorf("%s annotations = %#v, want destructive", tool.Name, tool.Annotations)
+			}
+			continue
+		}
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s annotations = %#v, want read-only", tool.Name, tool.Annotations)
+		}
+	}
+	want := slices.Clone(Names)
+	slices.Sort(names)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Fatalf("tools = %v, want %v", names, want)
+	}
+}
+
+func TestMailAndEventArgv(t *testing.T) {
+	page := 2
+	size := 10
+	got, err := searchMessageArgs(searchMessagesInput{
+		Account:  "work",
+		Mailbox:  "INBOX",
+		Query:    "from:ada subject:hi",
+		Page:     &page,
+		PageSize: &size,
+	})
+	mustArgs(t, got, err, "-a", "work", "envelope", "search", "--mailbox=INBOX", "--page=2", "--page-size=10", "--", "from:ada subject:hi")
+	got, err = deleteMessageArgs(readMessageInput{Account: "work", Mailbox: "INBOX", MessageID: "42"})
+	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
+	got, err = moveMessageArgs(moveMessageInput{Account: "work", Mailbox: "INBOX", Destination: "Archive", MessageID: "42"})
+	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
+
+	got, err = getEventArgs(eventRefInput{Account: "work", Calendar: "personal", EventID: "evt-1"})
+	mustArgs(t, got, err, "-a", "work", "event", "read", "--calendar=personal", "--", "evt-1")
+	got, err = deleteEventArgs(eventRefInput{Account: "work", Calendar: "personal", EventID: "evt-1"})
+	mustArgs(t, got, err, "-a", "work", "event", "delete", "--calendar=personal", "--", "evt-1")
+	summary := "Standup"
+	location := "Room"
+	got, err = updateEventArgs(updateEventInput{
+		Account:  "work",
+		Calendar: "personal",
+		EventID:  "evt-1",
+		Summary:  &summary,
+		Location: &location,
+	})
+	mustArgs(t, got, err, "-a", "work", "event", "update", "--calendar=personal", "--summary=Standup", "--location=Room", "--", "evt-1")
+	got, err = searchEventArgs(searchEventsInput{Account: "work", Calendar: "personal", Query: "summary:standup"})
+	mustArgs(t, got, err, "-a", "work", "event", "search", "--calendar=personal", "--", "summary:standup")
+}
+
+func mustArgs(t *testing.T, got []string, err error, want ...string) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("argv = %#v, want %#v", got, want)
+	}
+}
+
+func assertNoCLI(t *testing.T, where, text string) {
+	t.Helper()
+	lower := strings.ToLower(text)
+	for _, name := range []string{"himalaya", "calendula", "cardamum"} {
+		if strings.Contains(lower, name) {
+			t.Errorf("%s mentions %s: %s", where, name, text)
+		}
+	}
+	if strings.Contains(text, "--") {
+		t.Errorf("%s contains a flag spelling: %s", where, text)
+	}
+}
+
+func walkDescriptions(t *testing.T, tool string, v any) {
+	t.Helper()
+	switch x := v.(type) {
+	case map[string]any:
+		for key, child := range x {
+			if key == "description" {
+				if text, ok := child.(string); ok {
+					assertNoCLI(t, tool, text)
+				}
+			}
+			walkDescriptions(t, tool, child)
+		}
+	case []any:
+		for _, child := range x {
+			walkDescriptions(t, tool, child)
+		}
 	}
 }
 

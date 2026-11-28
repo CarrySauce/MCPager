@@ -85,19 +85,30 @@ make build
 
 Register new tools through `internal/cli.Runner.RunJSON`. Pass `--json`. Pass `-a <name>` when the call names one account. The runner prepends the repeated `-c` paths.
 
+Descriptions, field descriptions, and the server Instructions string are what the model sees. Later tools must not put CLI names back into descriptions, and must not put flag spellings there either. Keep the command mapping in this table and in the code comments. A tool that writes is named in Instructions and gets a destructive hint. Reads and searches stay read-only.
+
 | Tool | CLI command |
 | --- | --- |
 | `list_accounts` | `account list` on himalaya, calendula, and cardamum, joined in `internal/accounts` |
 | `list_mailboxes` | `himalaya mailbox list` |
 | `list_messages` | `himalaya envelope list` |
 | `read_message` | `himalaya message read` |
+| `search_messages` | `himalaya envelope search` |
 | `send_message` | `himalaya message compose --send` |
+| `delete_message` | `himalaya message delete` |
+| `move_message` | `himalaya message move` (`--from` is the source mailbox, `--to` the destination) |
 | `list_calendars` | `calendula calendar list` |
 | `list_events` | `calendula event list` |
+| `get_event` | `calendula event read` |
+| `search_events` | `calendula event search` |
 | `create_event` | `calendula event add` |
+| `update_event` | `calendula event update` |
+| `delete_event` | `calendula event delete` |
 | `list_addressbooks` | `cardamum addressbook list` |
 | `list_contacts` | `cardamum card list` |
 | `update_contact` | `cardamum card update` |
+
+`calendula event search` is a real command. Only a pimdir backend serves it. Do not add `calendula event agenda`; it prints a calendar grid. Do not add contact create or delete.
 
 Do not proxy `himalaya mcp`, `calendula mcp`, or `cardamum mcp`.
 

@@ -10,11 +10,11 @@ import (
 )
 
 func registerContacts(server *mcp.Server, runner *cli.Runner) {
+	// list_addressbooks runs `cardamum addressbook list`.
 	add(server, &mcp.Tool{
-		Name: "list_addressbooks",
-		Description: "List address books by running `cardamum --json addressbook list`. " +
-			"The id is what list_contacts and update_contact take as addressbook.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Name:        "list_addressbooks",
+		Description: "List the address books of one account.",
+		Annotations: readOnly(),
 	}, func(ctx context.Context, in accountInput) (any, error) {
 		args, err := withAccount(in.Account, "addressbook", "list")
 		if err != nil {
@@ -23,11 +23,11 @@ func registerContacts(server *mcp.Server, runner *cli.Runner) {
 		return run(ctx, runner, "cardamum", args)
 	})
 
+	// list_contacts runs `cardamum card list`.
 	add(server, &mcp.Tool{
-		Name: "list_contacts",
-		Description: "List contacts by running `cardamum --json card list`. " +
-			"Omit addressbook to use addressbook.default. The card id is what update_contact takes.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Name:        "list_contacts",
+		Description: "List contacts in an address book.",
+		Annotations: readOnly(),
 	}, func(ctx context.Context, in listContactsInput) (any, error) {
 		args, err := listContactArgs(in)
 		if err != nil {
@@ -36,11 +36,12 @@ func registerContacts(server *mcp.Server, runner *cli.Runner) {
 		return run(ctx, runner, "cardamum", args)
 	})
 
+	// update_contact runs `cardamum card update`. Omitted fields are left off
+	// the command, so the stored card keeps them.
 	add(server, &mcp.Tool{
-		Name: "update_contact",
-		Description: "Edit a contact by running `cardamum --json card update`. " +
-			"cardId comes from list_contacts. A field that is omitted is left as stored. " +
-			"emails, when set, replace the card's email list. phones do the same.",
+		Name:        "update_contact",
+		Description: "Change a contact, writing only the fields that are set.",
+		Annotations: destructive(),
 	}, func(ctx context.Context, in updateContactInput) (any, error) {
 		args, err := updateContactArgs(in)
 		if err != nil {
@@ -51,16 +52,16 @@ func registerContacts(server *mcp.Server, runner *cli.Runner) {
 }
 
 type listContactsInput struct {
-	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit to use the cardamum default account."`
-	Addressbook string `json:"addressbook,omitempty" jsonschema:"Address book id from list_addressbooks. Omit to use addressbook.default."`
+	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Addressbook string `json:"addressbook,omitempty" jsonschema:"Address book id from list_addressbooks. Omit for the default."`
 	Page        *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
-	PageSize    *int   `json:"pageSize,omitempty" jsonschema:"Cards per page. Zero lists every card."`
+	PageSize    *int   `json:"pageSize,omitempty" jsonschema:"Contacts per page. Zero lists every contact."`
 	PageToken   string `json:"pageToken,omitempty" jsonschema:"The nextPage value from a previous list_contacts result."`
 }
 
 type updateContactInput struct {
-	Account      string   `json:"account,omitempty" jsonschema:"Account name. Omit to use the cardamum default account."`
-	Addressbook  string   `json:"addressbook,omitempty" jsonschema:"Address book id. Omit to use addressbook.default."`
+	Account      string   `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Addressbook  string   `json:"addressbook,omitempty" jsonschema:"Address book id from list_addressbooks. Omit for the default."`
 	CardID       string   `json:"cardId" jsonschema:"Card id from list_contacts."`
 	FullName     *string  `json:"fullName,omitempty" jsonschema:"Display name. An empty string clears it."`
 	GivenName    *string  `json:"givenName,omitempty" jsonschema:"Given name."`

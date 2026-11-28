@@ -10,23 +10,37 @@ import (
 	"github.com/CarrySauce/mcpager/internal/cli"
 )
 
+// Instructions is the server prompt. It names no CLI.
+const Instructions = "This server is the user's mail, calendars, and contacts. " +
+	"An account is a name from list_accounts; omit account for the default. " +
+	"send_message, delete_message, move_message, create_event, update_event, delete_event, and update_contact write; every other tool only reads."
+
 // Names is every tool Register adds, in order.
 var Names = []string{
 	"list_accounts",
 	"list_mailboxes",
 	"list_messages",
 	"read_message",
+	"search_messages",
 	"send_message",
+	"delete_message",
+	"move_message",
 	"list_calendars",
 	"list_events",
+	"get_event",
+	"search_events",
 	"create_event",
+	"update_event",
+	"delete_event",
 	"list_addressbooks",
 	"list_contacts",
 	"update_contact",
 }
 
 // Register adds the mail, calendar, and contacts tools. Each tool shells
-// out to one embedded CLI. Accounts are joined by the [accounts.<name>] string.
+// out to one embedded CLI. The command is named in a comment on the tool
+// and in AGENTS.md. Descriptions and Instructions do not name the CLIs.
+// Accounts are joined by the [accounts.<name>] string.
 func Register(server *mcp.Server, runner *cli.Runner) {
 	registerAccounts(server, runner)
 	registerMail(server, runner)
@@ -64,15 +78,21 @@ type accountListResult struct {
 	Unavailable []failure          `json:"unavailable"`
 }
 
+func readOnly() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{ReadOnlyHint: true}
+}
+
+func destructive() *mcp.ToolAnnotations {
+	hint := true
+	return &mcp.ToolAnnotations{DestructiveHint: &hint}
+}
+
 func registerAccounts(server *mcp.Server, runner *cli.Runner) {
+	// list_accounts runs `account list` on himalaya, calendula, and cardamum.
 	add(server, &mcp.Tool{
-		Name: "list_accounts",
-		Description: "List accounts by joining `himalaya --json account list`, " +
-			"`calendula --json account list`, and `cardamum --json account list`. " +
-			"The same [accounts.<name>] in more than one CLI config is one account. " +
-			"A name present in only one CLI is still listed; the other domains are null. " +
-			"A CLI that cannot be listed is reported in unavailable and does not drop the others.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Name:        "list_accounts",
+		Description: "List every account and which of mail, calendars, and contacts it includes.",
+		Annotations: readOnly(),
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		return listAccounts(ctx, runner)
 	})
