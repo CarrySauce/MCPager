@@ -11,7 +11,9 @@ import (
 )
 
 // Names are the embedded CLIs, in a stable order.
-var Names = []string{"himalaya", "calendula", "cardamum"}
+// ortie is extracted beside the others so a CLI can exec it by name.
+// It is not a tool. RunJSON refuses it.
+var Names = []string{"himalaya", "calendula", "cardamum", "ortie"}
 
 // Runner executes the embedded CLIs. ConfigPaths are repeated -c flags.
 type Runner struct {
@@ -87,7 +89,33 @@ func (r *Runner) Command(ctx context.Context, name string, configPaths []string,
 		argv = append(argv, "-c", path)
 	}
 	argv = append(argv, args...)
-	return exec.CommandContext(ctx, bin, argv...), nil
+	cmd := exec.CommandContext(ctx, bin, argv...)
+	// The directory of pinned binaries is first on PATH. Calendula runs
+	// `ortie` by that name; an absolute path would not match its argv.
+	cmd.Env = r.commandEnv()
+	return cmd, nil
+}
+
+// commandEnv is the process environment with this runner's bin directory
+// ahead of PATH, so the pinned ortie wins over any other one.
+func (r *Runner) commandEnv() []string {
+	prefix := r.dir + string(os.PathListSeparator)
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	found := false
+	for _, entry := range env {
+		key, val, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(key, "PATH") {
+			out = append(out, key+"="+prefix+val)
+			found = true
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !found {
+		out = append(out, "PATH="+r.dir)
+	}
+	return out
 }
 
 func (r *Runner) output(ctx context.Context, name string, configPaths []string, args ...string) (string, error) {

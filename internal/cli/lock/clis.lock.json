@@ -1,5 +1,5 @@
 {
-  "verified": "Each tarball was downloaded on 2026-11-28 and its sha256 matched the GitHub release asset digest. Windows .zip assets exist and are not pinned; install.sh and this build use the .tgz.",
+  "verified": "Each tarball was downloaded and its sha256 matched the GitHub release asset digest. Himalaya, Calendula, and Cardamum were checked on 2026-11-28. Ortie v3.1.0 was checked on 2026-11-29. Windows .zip assets exist and are not pinned; install.sh and this build use the .tgz.",
   "clis": [
     {
       "name": "himalaya",
@@ -190,6 +190,70 @@
           "sha256": "b3685d7aea974fe1e41bce9c59636f50347e0fa1500101524c64ad71bb563ff1",
           "size": 6367100,
           "member": "cardamum.exe"
+        }
+      }
+    },
+    {
+      "name": "ortie",
+      "version": "v3.1.0",
+      "repository": "https://github.com/pimalaya/ortie",
+      "published": "2026-11-28T18:45:06Z",
+      "targets": {
+        "x86_64-linux": {
+          "asset": "ortie.x86_64-linux.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.x86_64-linux.tgz",
+          "sha256": "2ea194ef3d83b992bca31171c1b7700c36dbaec90e9a9bd8c2cb84f3c8b83c60",
+          "size": 2478193,
+          "member": "ortie"
+        },
+        "aarch64-linux": {
+          "asset": "ortie.aarch64-linux.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.aarch64-linux.tgz",
+          "sha256": "bd197bc0e5ecaddb3831cd2ec09c62a6657e4c0b262787c814bdb5512202f6b2",
+          "size": 2340631,
+          "member": "ortie"
+        },
+        "armv6l-linux": {
+          "asset": "ortie.armv6l-linux.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.armv6l-linux.tgz",
+          "sha256": "820e3280505eff05dd9fd71ce0505160247b9af30ab47e1dea29d00603ef4524",
+          "size": 2261997,
+          "member": "ortie"
+        },
+        "armv7l-linux": {
+          "asset": "ortie.armv7l-linux.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.armv7l-linux.tgz",
+          "sha256": "f0cf0af56c96a7b3cf89f9d2e23c5882f8c81352543a53c9c26fd9ecacd0acd3",
+          "size": 2224697,
+          "member": "ortie"
+        },
+        "i686-linux": {
+          "asset": "ortie.i686-linux.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.i686-linux.tgz",
+          "sha256": "a60f30e32aa184f1662206ef508da942ed963ee179b09fd43173e59d1f090348",
+          "size": 2260273,
+          "member": "ortie"
+        },
+        "x86_64-darwin": {
+          "asset": "ortie.x86_64-darwin.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.x86_64-darwin.tgz",
+          "sha256": "3185af94e1a9af085fe2dd4fc9100b6d35e9dd86562a34495bdbb51769091ca2",
+          "size": 2293879,
+          "member": "ortie"
+        },
+        "aarch64-darwin": {
+          "asset": "ortie.aarch64-darwin.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.aarch64-darwin.tgz",
+          "sha256": "da4f4948078777ca89b28ea32745e60299b5b096599f9b6d3461d6fe92de02db",
+          "size": 2031626,
+          "member": "ortie"
+        },
+        "x86_64-windows": {
+          "asset": "ortie.x86_64-windows.tgz",
+          "url": "https://github.com/pimalaya/ortie/releases/download/v3.1.0/ortie.x86_64-windows.tgz",
+          "sha256": "38ad31f1a349413669d25419d55f5ff2a78a180471be090d2e2b10846cc9b65d",
+          "size": 2329904,
+          "member": "ortie.exe"
         }
       }
     }

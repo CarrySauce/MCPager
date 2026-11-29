@@ -528,7 +528,7 @@ func mustArgs(t *testing.T, got []string, err error, want ...string) {
 func assertNoCLI(t *testing.T, where, text string) {
 	t.Helper()
 	lower := strings.ToLower(text)
-	for _, name := range []string{"himalaya", "calendula", "cardamum"} {
+	for _, name := range []string{"himalaya", "calendula", "cardamum", "ortie"} {
 		if strings.Contains(lower, name) {
 			t.Errorf("%s mentions %s: %s", where, name, text)
 		}

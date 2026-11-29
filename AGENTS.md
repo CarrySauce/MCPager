@@ -1,6 +1,6 @@
 # MCPager
 
-Remote MCP server that wraps three Pimalaya CLIs. Read this before adding tools.
+Remote MCP server that wraps three Pimalaya CLIs and embeds Ortie beside them. Read this before adding tools.
 
 ## What this server is
 
@@ -9,8 +9,11 @@ One static Go binary. It embeds pinned release builds of:
 - `himalaya` for email (`pimalaya/himalaya` v3.0.0)
 - `calendula` for calendars (`pimalaya/calendula` v1.0.0)
 - `cardamum` for contacts (`pimalaya/cardamum` v1.0.0)
+- `ortie` for OAuth access tokens (`pimalaya/ortie` v3.1.0)
 
-Those names are the real repositories. Wrap the CLIs. Do not reimplement IMAP, SMTP, JMAP, CalDAV, CardDAV, Google, or Microsoft APIs. Do not vendor their source trees. Do not proxy `himalaya mcp`, `calendula mcp`, or `cardamum mcp`. Those are per-CLI stdio servers. This process is the remote server.
+Those names are the real repositories. Wrap himalaya, calendula, and cardamum. Do not reimplement IMAP, SMTP, JMAP, CalDAV, CardDAV, Google, or Microsoft APIs. Do not vendor their source trees. Do not proxy `himalaya mcp`, `calendula mcp`, `cardamum mcp`, or `ortie mcp`. Those are per-CLI stdio servers. This process is the remote server.
+
+`ortie` is not an MCP tool. The process extracts it into the same directory as the other binaries and puts that directory first on `PATH` for every CLI it runs, so a config command named `ortie` is this binary. The pinned calendula v1.0.0 build includes the `gcal` backend (`calendula v1.0.0 +gcal`). A gcal account's token command is what prints the access token; the command for this server is `ortie token show`. That stdout must never be a tool result. Do not add a tool that runs `ortie`. Do not bundle `pass` or GnuPG. Ortie loads its own config file. Do not pass it `-c`: calendula spawns `ortie`, and this server's config flags do not reach that child.
 
 ## Accounts
 
@@ -59,7 +62,7 @@ The Go handler is `mcp.NewStreamableHTTPHandler` with `Stateless: true` and `JSO
 
 ## Embed pinned binaries
 
-Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. `go:embed` embeds the lock copy and the three binaries. At startup the process copies them out and runs `--version`. The printed version must match the lock or the process exits.
+Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. `go:embed` embeds the lock copy and the pinned binaries, including `ortie`. At startup the process copies them out and runs `--version`. The printed version must match the lock or the process exits.
 
 Do not commit `internal/cli/bin/` or `build/cache/`. Do not bump a CLI version without downloading the new asset, recording its sha256, and re-running the version check.
 
@@ -112,6 +115,6 @@ The vocabulary in that text is email, folder, event, contact, and account. Each 
 
 `calendula event search` is a real command. Only a pimdir backend serves it. Do not add `calendula event agenda`; it prints a calendar grid. Do not add contact create or delete.
 
-Do not proxy `himalaya mcp`, `calendula mcp`, or `cardamum mcp`.
+Do not proxy `himalaya mcp`, `calendula mcp`, `cardamum mcp`, or `ortie mcp`. Do not add an ortie tool. `ortie token show` prints an access token and must never be a tool result.
 
 CLI config paths come from the environment at runtime, not from the git tree. `MCPAGER_HIMALAYA_CONFIG`, `MCPAGER_CALENDULA_CONFIG`, and `MCPAGER_CARDAMUM_CONFIG` are files. The matching `*_CONFIG_TOML` variables are file bodies written to a private temp file. Do not commit those files, and do not put a password or the bearer token in this repo.

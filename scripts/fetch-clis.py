@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Download pinned Pimalaya CLI release binaries for the current GOOS/GOARCH.
 
-Reads build/clis.lock.json, checks sha256 and size, and writes the three
-executables to internal/cli/bin/ for go:embed. Does not vendor CLI source.
+Reads build/clis.lock.json, checks sha256 and size, and writes each
+executable to internal/cli/bin/ for go:embed. Does not vendor CLI source.
 """
 
 from __future__ import annotations
