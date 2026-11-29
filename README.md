@@ -1,6 +1,6 @@
 # MCPager
 
-One static binary that serves MCP over stateless Streamable HTTP and wraps the Pimalaya CLIs `himalaya`, `calendula`, and `cardamum`.
+One static binary that serves MCP over stateless Streamable HTTP and wraps the Pimalaya CLIs `himalaya`, `calendula`, and `cardamum`. It also embeds `ortie` and puts that binary on `PATH` so a calendar account can run it for an OAuth access token. `ortie` is not a tool.
 
 Accounts are joined by name. `[accounts.work]` in each CLI's own config is the same account. The server does not speak IMAP, CalDAV, or CardDAV. It runs the pinned CLIs.
 
@@ -47,7 +47,7 @@ That runs `scripts/fetch-clis.py`, which checks each tarball against `build/clis
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/mcpager ./cmd/mcpager
 ```
 
-The three CLI binaries for this machine are embedded. They are not committed. `make build` with `GOOS=linux GOARCH=amd64` embeds the linux amd64 builds.
+The pinned CLI binaries for this machine are embedded, including `ortie`. They are not committed. `make build` with `GOOS=linux GOARCH=amd64` embeds the linux amd64 builds.
 
 ```text
 make test
@@ -116,7 +116,7 @@ A path must be an existing file. A body is written to a private temp file, mode 
 
 ## Docker
 
-The image is one static linux/amd64 binary with the pinned CLIs embedded. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS.
+The image is one static linux/amd64 binary with the pinned CLIs embedded, including `ortie`. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS. It does not install `pass` or GnuPG. `ortie` reads its own config from the usual XDG path. This server does not pass that file as a flag, because the calendar CLI starts `ortie` itself.
 
 ```text
 docker build -t mcpager .

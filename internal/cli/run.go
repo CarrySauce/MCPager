@@ -16,7 +16,13 @@ const commandTimeout = 3 * time.Minute
 // args are the command after the global flags, for example
 // "-a", "work", "envelope", "list", "--mailbox=INBOX".
 // A non-zero exit is an error whose text is the CLI's JSON error message.
+//
+// ortie is refused before it runs. `ortie token show` prints an access
+// token, and `ortie mcp` is a separate server. Neither is a tool result.
 func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[string]any, error) {
+	if name == "ortie" {
+		return nil, fmt.Errorf("ortie is not a tool")
+	}
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 
