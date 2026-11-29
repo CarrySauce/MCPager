@@ -64,9 +64,12 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 	})
 
 	// send_email runs `himalaya message compose --send`.
+	// replyTo switches that same send to `himalaya message reply --send`,
+	// which is how the pinned CLI sets In-Reply-To and References from the
+	// source email. The subject flag stays the caller's.
 	add(server, &mcp.Tool{
 		Name:        "send_email",
-		Description: "Send a plain-text email.",
+		Description: "Send a plain-text email, threading it under replyTo when that id is set.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, in sendEmailInput) (any, error) {
 		args, err := sendEmailArgs(in)
@@ -145,8 +148,9 @@ type sendEmailInput struct {
 	To      []string `json:"to" jsonschema:"Recipient addresses."`
 	Cc      []string `json:"cc,omitempty" jsonschema:"Carbon-copy addresses."`
 	Bcc     []string `json:"bcc,omitempty" jsonschema:"Blind carbon-copy addresses."`
-	Subject string   `json:"subject,omitempty" jsonschema:"Subject line."`
+	Subject string   `json:"subject,omitempty" jsonschema:"Subject line, sent as given."`
 	Body    string   `json:"body" jsonschema:"Plain-text body."`
+	ReplyTo string   `json:"replyTo,omitempty" jsonschema:"The id field returned by read_email for an Inbox email. When set, the sent email includes In-Reply-To and References for that email. Omit to send a new email."`
 	Save    string   `json:"save,omitempty" jsonschema:"Folder that receives the sent copy."`
 	NoSave  bool     `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent email."`
 }
@@ -243,7 +247,11 @@ func sendEmailArgs(in sendEmailInput) ([]string, error) {
 	if in.Save != "" && in.NoSave {
 		return nil, fmt.Errorf("set save or noSave, not both")
 	}
-	args, err := withAccount(in.Account, "message", "compose", "--send")
+	command := []string{"message", "compose", "--send"}
+	if in.ReplyTo != "" {
+		command = []string{"message", "reply", "--send"}
+	}
+	args, err := withAccount(in.Account, command...)
 	if err != nil {
 		return nil, err
 	}
@@ -283,6 +291,9 @@ func sendEmailArgs(in sendEmailInput) ([]string, error) {
 	}
 	if in.NoSave {
 		args = append(args, "--no-save")
+	}
+	if in.ReplyTo != "" {
+		return appendPositional(args, in.ReplyTo, "replyTo")
 	}
 	return args, nil
 }

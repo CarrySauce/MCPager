@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,6 +33,9 @@ func TestArgGuards(t *testing.T) {
 	}
 	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}); err == nil {
 		t.Fatal("save and noSave together were accepted")
+	}
+	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", ReplyTo: "bad\nid"}); err == nil {
+		t.Fatal("replyTo with a newline was accepted")
 	}
 	if _, err := createEventArgs(createEventInput{Summary: "x", Start: "2026-12-01", End: "2026-12-02", Duration: "P1D"}); err == nil {
 		t.Fatal("end and duration together were accepted")
@@ -74,6 +78,7 @@ func TestToolsOnLocalStores(t *testing.T) {
 		"Subject: Hello from the fixture",
 		"Date: Tue, 1 Jan 2026 12:00:00 +0000",
 		"Message-ID: <fixture-1@example.com>",
+		"References: <older@example.com>",
 		"",
 		"This is the body.",
 		"",
@@ -215,6 +220,32 @@ addressbook.default = "people"
 	if !strings.Contains(read["text"].(string), "This is the body.") {
 		t.Fatalf("body: %#v", read["text"])
 	}
+	replyID, _ := env["id"].(string)
+	if replyID == "" {
+		t.Fatalf("id: %#v", env["id"])
+	}
+	replyArgs, err := sendEmailArgs(sendEmailInput{
+		Account: "work",
+		To:      []string{"ada@example.com"},
+		Subject: "Threaded note",
+		Body:    "Reply body",
+		ReplyTo: replyID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Print the message reply would send. --send is what puts it on the
+	// wire; dropping it here keeps the test from sending mail.
+	rawReply := printUnsent(t, ctx, runner, himalaya, replyArgs)
+	if !strings.Contains(rawReply, "In-Reply-To:") || !strings.Contains(rawReply, "fixture-1@example.com") {
+		t.Fatalf("In-Reply-To missing:\n%s", rawReply)
+	}
+	if !strings.Contains(rawReply, "References:") || !strings.Contains(rawReply, "older@example.com") || !strings.Contains(rawReply, "fixture-1@example.com") {
+		t.Fatalf("References missing:\n%s", rawReply)
+	}
+	if !strings.Contains(rawReply, "Subject: Threaded note") || strings.Contains(rawReply, "Subject: Re:") {
+		t.Fatalf("subject:\n%s", rawReply)
+	}
 	searched := callTool(t, ts.URL, "search_emails", map[string]any{
 		"account": "work",
 		"query":   "subject:Hello",
@@ -257,6 +288,9 @@ addressbook.default = "people"
 	}
 	if !strings.Contains(smtpBody.String(), "Subject: Note from mcpager") || !strings.Contains(smtpBody.String(), "Sent body") {
 		t.Fatalf("smtp capture:\n%s", smtpBody.String())
+	}
+	if strings.Contains(smtpBody.String(), "In-Reply-To") || strings.Contains(smtpBody.String(), "References:") {
+		t.Fatalf("new email was threaded:\n%s", smtpBody.String())
 	}
 
 	calendars := callTool(t, ts.URL, "list_calendars", map[string]any{"account": "work"})
@@ -422,6 +456,12 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 				t.Errorf("%s folder description = %#v", tool.Name, folder["description"])
 			}
 		}
+		if tool.Name == "send_email" {
+			replyTo, ok := props["replyTo"].(map[string]any)
+			if !ok || !strings.Contains(fmt.Sprint(replyTo["description"]), "Omit to send a new email.") {
+				t.Errorf("send_email replyTo = %#v", props["replyTo"])
+			}
+		}
 		if tool.Name == "read_email" || tool.Name == "delete_email" || tool.Name == "move_email" {
 			id, _ := props["messageId"].(map[string]any)
 			if id["description"] != "Email id returned by list_emails." {
@@ -476,6 +516,23 @@ func TestMailAndEventArgv(t *testing.T) {
 	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
 	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
+	got, err = sendEmailArgs(sendEmailInput{
+		Account: "work",
+		To:      []string{"ada@example.com"},
+		Subject: "Note",
+		Body:    "Sent body",
+		NoSave:  true,
+	})
+	mustArgs(t, got, err, "-a", "work", "message", "compose", "--send", "--to=ada@example.com", "--subject=Note", "--body=Sent body", "--no-save")
+	got, err = sendEmailArgs(sendEmailInput{
+		Account: "work",
+		To:      []string{"ada@example.com"},
+		Subject: "Threaded note",
+		Body:    "Reply body",
+		NoSave:  true,
+		ReplyTo: "42",
+	})
+	mustArgs(t, got, err, "-a", "work", "message", "reply", "--send", "--to=ada@example.com", "--subject=Threaded note", "--body=Reply body", "--no-save", "--", "42")
 
 	got, err = getEventArgs(eventRefInput{Account: "work", Calendar: "personal", EventID: "evt-1"})
 	mustArgs(t, got, err, "-a", "work", "event", "read", "--calendar=personal", "--", "evt-1")
@@ -513,6 +570,31 @@ func schemaProperties(t *testing.T, tool *mcp.Tool) map[string]any {
 		t.Fatalf("%s schema has no properties: %s", tool.Name, raw)
 	}
 	return props
+}
+
+// printUnsent runs the send_email argv with --send removed, so the CLI
+// prints the message it would send and the test does not send mail.
+func printUnsent(t *testing.T, ctx context.Context, runner *cli.Runner, config string, args []string) string {
+	t.Helper()
+	printed := []string{"--log-level", "off"}
+	for _, arg := range args {
+		if arg == "--send" || arg == "--no-save" {
+			continue
+		}
+		printed = append(printed, arg)
+	}
+	cmd, err := runner.Command(ctx, "himalaya", []string{config}, printed...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			t.Fatalf("reply print: %v\n%s", err, exit.Stderr)
+		}
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func mustArgs(t *testing.T, got []string, err error, want ...string) {

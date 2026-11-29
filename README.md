@@ -17,7 +17,7 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 | `list_emails` | `himalaya envelope list` |
 | `read_email` | `himalaya message read` |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send` |
+| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` |
 | `list_calendars` | `calendula calendar list` |
