@@ -49,7 +49,7 @@ func main() {
 
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcpager",
-		Version: "0.4.0",
+		Version: "0.4.1",
 	}, &mcp.ServerOptions{
 		Instructions: tools.Instructions,
 	})
