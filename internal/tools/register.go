@@ -15,7 +15,8 @@ const Instructions = "This server is the user's email, calendars, and contacts. 
 	"Email lives in a folder, an event lives on a calendar, and a person is a contact. " +
 	"An account is a name from list_accounts; omit account for the default. " +
 	"send_email, delete_email, move_email, create_event, update_event, delete_event, and update_contact write; every other tool only reads. " +
-	"There is no tool that updates an email."
+	"There is no tool that updates an email. " +
+	"Set send_email replyTo to the id from read_email to thread the sent email; omit replyTo to send a new email."
 
 // Names is every tool Register adds, in order.
 var Names = []string{

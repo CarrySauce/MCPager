@@ -99,7 +99,7 @@ The vocabulary in that text is email, folder, event, contact, and account. Each 
 | `list_emails` | `himalaya envelope list` |
 | `read_email` | `himalaya message read` |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send` |
+| `send_email` | `himalaya message compose --send`. With `replyTo`, the same flags go to `himalaya message reply --send`, which sets `In-Reply-To` and `References` from that Inbox email. Omit `replyTo` for a new email. The subject is the caller's. |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` (`--from` is the source folder, `--to` the destination) |
 | `list_calendars` | `calendula calendar list` |
