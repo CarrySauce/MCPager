@@ -2,7 +2,8 @@
 """Download pinned Pimalaya CLI release binaries for the current GOOS/GOARCH.
 
 Reads build/clis.lock.json, checks sha256 and size, and writes each
-executable to internal/cli/bin/ for go:embed. Does not vendor CLI source.
+executable to internal/cli/bin/ for go:embed. Also builds the static cat
+and writefile helpers into that directory. Does not vendor CLI source.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "build" / "clis.lock.json"
 BIN_DIR = ROOT / "internal" / "cli" / "bin"
 CACHE = ROOT / "build" / "cache"
+HELPERS = ("cat", "writefile")
 
 
 def go_env(name: str, fallback: str) -> str:
@@ -122,6 +124,30 @@ def main() -> None:
         dest = BIN_DIR / name
         extract_member(cached, asset["member"], dest)
         print(f"extracted {asset['member']} -> {dest}")
+    build_helpers()
+
+
+def build_helpers() -> None:
+    env = os.environ.copy()
+    env["CGO_ENABLED"] = "0"
+    for name in HELPERS:
+        dest = BIN_DIR / name
+        print(f"build {name}")
+        subprocess.check_call(
+            [
+                "go",
+                "build",
+                "-trimpath",
+                "-ldflags",
+                "-s -w",
+                "-o",
+                str(dest),
+                f"./cmd/{name}",
+            ],
+            cwd=ROOT,
+            env=env,
+        )
+        print(f"built {dest}")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ Those names are the real repositories. Wrap himalaya, calendula, and cardamum. D
 
 `ortie` is not an MCP tool. The process extracts it into the same directory as the other binaries and puts that directory first on `PATH` for every CLI it runs, so a config command named `ortie` is this binary. The pinned calendula v1.0.0 build includes the `gcal` backend (`calendula v1.0.0 +gcal`). A gcal account's token command is what prints the access token; the command for this server is `ortie token show`. That stdout must never be a tool result. Do not add a tool that runs `ortie`. Do not bundle `pass` or GnuPG. Ortie loads its own config file. Do not pass it `-c`: calendula spawns `ortie`, and this server's config flags do not reach that child.
 
+The same directory holds two static helpers this repository builds: `cat` and `writefile`. The published image is distroless static. It has no `cat`, no `tee`, and no `/bin/sh`. Ortie storage commands are an argv array, not a shell line. A string would run `/bin/sh -c`, which is not in the image. Calendula starts `ortie`, and `ortie` starts the storage commands, so both helpers have to be found on `PATH`. Read is `["cat", "<path>"]`. Write is `["writefile", "<path>"]`: stdin replaces that file, the mode is `0600`, and stdout stays empty. They are not tools. Do not print a token. The relay file for work-pinely is `/config/container/mcpager/ortie-work-pinely.token`. Do not commit that file.
+
 ## Accounts
 
 The join key is the account name. The same string in each CLI's own config, for example `work` or `personal`, is one account.
@@ -62,7 +64,7 @@ The Go handler is `mcp.NewStreamableHTTPHandler` with `Stateless: true` and `JSO
 
 ## Embed pinned binaries
 
-Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. `go:embed` embeds the lock copy and the pinned binaries, including `ortie`. At startup the process copies them out and runs `--version`. The printed version must match the lock or the process exits.
+Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. It then builds `cat` and `writefile` from `cmd/cat` and `cmd/writefile` into that same directory, with `CGO_ENABLED=0`. `go:embed` embeds the lock copy, the pinned binaries, including `ortie`, and those two helpers. At startup the process copies them out and runs `--version` on the four CLIs. The printed version must match the lock or the process exits. The helpers are not version-checked.
 
 Do not commit `internal/cli/bin/` or `build/cache/`. Do not bump a CLI version without downloading the new asset, recording its sha256, and re-running the version check.
 

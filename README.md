@@ -116,7 +116,16 @@ A path must be an existing file. A body is written to a private temp file, mode 
 
 ## Docker
 
-The image is one static linux/amd64 binary with the pinned CLIs embedded, including `ortie`. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS. It does not install `pass` or GnuPG. `ortie` reads its own config from the usual XDG path. This server does not pass that file as a flag, because the calendar CLI starts `ortie` itself.
+The image is one static linux/amd64 binary with the pinned CLIs embedded, including `ortie`, plus static `cat` and `writefile` helpers on the same `PATH`. It serves plain HTTP on `0.0.0.0:8080` (`config.docker.toml`). It does not terminate TLS. It does not install a shell, `pass`, or GnuPG. `ortie` reads its own config from the usual XDG path. This server does not pass that file as a flag, because the calendar CLI starts `ortie` itself.
+
+Ortie stores a token by running commands. The image has no `cat` and no `tee`, so those commands are argv arrays, not shell lines:
+
+```toml
+storage.read.command = ["cat", "/config/container/mcpager/ortie-work-pinely.token"]
+storage.write.command = ["writefile", "/config/container/mcpager/ortie-work-pinely.token"]
+```
+
+`writefile` reads stdin, replaces that file, and sets mode `0600`. It prints nothing. Do not commit the token file or a client secret.
 
 ```text
 docker build -t mcpager .

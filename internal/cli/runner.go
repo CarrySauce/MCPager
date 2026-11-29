@@ -15,6 +15,12 @@ import (
 // It is not a tool. RunJSON refuses it.
 var Names = []string{"himalaya", "calendula", "cardamum", "ortie"}
 
+// Helpers are static programs extracted into the same directory as Names.
+// cat copies a file to stdout. writefile replaces a file with stdin at
+// mode 0600 and prints nothing. Ortie runs them by those names for token
+// storage. They are not CLIs, not version-checked, and not tools.
+var Helpers = []string{"cat", "writefile"}
+
 // Runner executes the embedded CLIs. ConfigPaths are repeated -c flags.
 type Runner struct {
 	dir         string
@@ -40,19 +46,33 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 		versions:    versions,
 	}
 	for _, name := range Names {
-		body, err := Binaries.ReadFile("bin/" + name)
-		if err != nil {
-			r.Cleanup()
-			return nil, fmt.Errorf("embedded %s: %w", name, err)
-		}
-		path := filepath.Join(dir, executable(name))
-		if err := os.WriteFile(path, body, 0o755); err != nil {
+		if err := r.extract(name, true); err != nil {
 			r.Cleanup()
 			return nil, err
 		}
-		r.bins[name] = path
+	}
+	for _, name := range Helpers {
+		if err := r.extract(name, false); err != nil {
+			r.Cleanup()
+			return nil, err
+		}
 	}
 	return r, nil
+}
+
+func (r *Runner) extract(name string, record bool) error {
+	body, err := Binaries.ReadFile("bin/" + name)
+	if err != nil {
+		return fmt.Errorf("embedded %s: %w", name, err)
+	}
+	path := filepath.Join(r.dir, executable(name))
+	if err := os.WriteFile(path, body, 0o755); err != nil {
+		return err
+	}
+	if record {
+		r.bins[name] = path
+	}
+	return nil
 }
 
 // Cleanup removes the extracted binaries.
@@ -91,13 +111,15 @@ func (r *Runner) Command(ctx context.Context, name string, configPaths []string,
 	argv = append(argv, args...)
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	// The directory of pinned binaries is first on PATH. Calendula runs
-	// `ortie` by that name; an absolute path would not match its argv.
+	// `ortie` by that name, and Ortie runs `cat` and `writefile` the same
+	// way. An absolute path would not match those argv arrays.
 	cmd.Env = r.commandEnv()
 	return cmd, nil
 }
 
 // commandEnv is the process environment with this runner's bin directory
-// ahead of PATH, so the pinned ortie wins over any other one.
+// ahead of PATH, so the pinned ortie, cat, and writefile win over any
+// other copy.
 func (r *Runner) commandEnv() []string {
 	prefix := r.dir + string(os.PathListSeparator)
 	env := os.Environ()

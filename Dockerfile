@@ -1,5 +1,6 @@
 # One static binary for linux/amd64. It embeds the pinned musl CLIs,
-# including ortie. It does not install pass or GnuPG.
+# including ortie, and the static cat and writefile helpers.
+# It does not install a shell, pass, or GnuPG.
 # The image serves plain HTTP. It does not terminate TLS.
 
 FROM golang:1.25-bookworm AS build
