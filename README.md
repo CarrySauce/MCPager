@@ -72,6 +72,14 @@ Content-Type: application/json
 
 `GET /health` returns `ok` and does not require a token. That is the health check.
 
+Each MCP request logs one line when it finishes:
+
+```text
+mcp request method=tools/call tool=read_email status=ok duration=1.204s
+```
+
+`method` is the JSON-RPC method. `tool` is set for `tools/call`. `status` is `ok`, `error`, `canceled`, or `timeout`. A tool call still running after 3 seconds logs the same fields with `status=slow`, so a client that then cancels `/mcp` still names the tool. Arguments, results, error text, headers, and the bearer token are not logged.
+
 Each CLI still reads its own configuration when no path is set (`~/.config/himalaya/config.toml`, `~/.config/calendula/config.toml`, `~/.config/cardamum/config.toml`, or the XDG and `~/.*rc` layers in `AGENTS.md`). Point MCPager at those files with either the config file or the environment variables below.
 
 ## Your own data

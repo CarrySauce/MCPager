@@ -62,6 +62,8 @@ Auth is a static bearer token and nothing else. No OAuth.
 
 The Go handler is `mcp.NewStreamableHTTPHandler` with `Stateless: true` and `JSONResponse: true` (`github.com/modelcontextprotocol/go-sdk` v1.8.0). Do not import the SDK's OAuth packages.
 
+Each MCP request logs one line when it finishes: method, tool name for `tools/call`, status (`ok`, `error`, `canceled`, `timeout`), and duration. A tool call still running after a few seconds (`SlowToolAfter`, 3s) logs the same fields with status `slow`. Do not log arguments, results, error text, headers, or the bearer token. Those can contain mail, attachment bytes, and account secrets.
+
 ## Embed pinned binaries
 
 Versions, URLs, sizes, and sha256 live in `build/clis.lock.json`. `scripts/fetch-clis.py` copies that file to `internal/cli/lock/clis.lock.json` (embedded for the version check), downloads the tarball for this `GOOS`/`GOARCH`, checks the hash, and extracts the binary into `internal/cli/bin/`. `go:embed` embeds the lock copy and the pinned binaries, including `ortie`. At startup the process copies them out and runs `--version`. The printed version must match the lock or the process exits.
