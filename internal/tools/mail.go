@@ -38,8 +38,11 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 
 	// read_email runs `himalaya message read`.
 	// When attachments is set, it also runs `himalaya attachment list` and
-	// `himalaya attachment download --stdout` for each part. Those parts
-	// are added to the read result. No file is written.
+	// `himalaya attachment download --stdout` for each part. Those parts,
+	// including base64 data, are added to the read result. No file is written.
+	// The bytes stay in the result. A current MCP client does not fetch an
+	// HTTP URL from a tool result: resource_link is metadata, and Claude,
+	// Cursor, and the reference client do not GET it.
 	add(server, &mcp.Tool{
 		Name:        "read_email",
 		Description: "Read one email and return its body, plus attachment filename and base64 data when attachments is set.",
@@ -63,9 +66,9 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 	})
 
 	// send_email runs `himalaya message compose --send`.
-	// A chat attachment is filename, mime, and base64 data. Those bytes are
-	// written to a temp file and passed as `--attach`, then the file is
-	// removed. A path is only for a file already on this server.
+	// A chat attachment is filename, mime, and base64 data, or an http(s)
+	// url the server downloads. Those bytes are written to a temp file and
+	// passed as `--attach`, then the file is removed. A server path is refused.
 	// replyTo switches that same send to `himalaya message reply --send`,
 	// which is how the pinned CLI sets In-Reply-To and References from the
 	// source email. The subject flag stays the caller's.
@@ -75,7 +78,7 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 		Annotations: destructive(),
 		InputSchema: sendEmailSchema(),
 	}, func(ctx context.Context, in sendEmailInput) (any, error) {
-		args, cleanup, err := sendEmailArgs(in)
+		args, cleanup, err := sendEmailArgs(ctx, in)
 		defer cleanup()
 		if err != nil {
 			return nil, err
@@ -156,7 +159,7 @@ type sendEmailInput struct {
 	Subject     string           `json:"subject,omitempty" jsonschema:"Subject line, sent as given."`
 	Body        string           `json:"body" jsonschema:"Plain-text body."`
 	ReplyTo     string           `json:"replyTo,omitempty" jsonschema:"The id field returned by read_email for an Inbox email. When set, the sent email includes In-Reply-To and References for that email. Omit to send a new email."`
-	Attachments []sendAttachment `json:"attachments,omitempty" jsonschema:"Each file is an object with filename, mime, and base64 data, the same fields read_email returns. A path is only for a file already on this server."`
+	Attachments []sendAttachment `json:"attachments,omitempty" jsonschema:"Each file is an object with filename, mime, and base64 data, the same fields read_email returns, or an http or https url to download."`
 	Save        string           `json:"save,omitempty" jsonschema:"Folder that receives the sent copy."`
 	NoSave      bool             `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent email."`
 }
@@ -342,7 +345,7 @@ func moveEmailArgs(in moveEmailInput) ([]string, error) {
 	return appendPositional(args, in.MessageID, "messageId")
 }
 
-func sendEmailArgs(in sendEmailInput) ([]string, func(), error) {
+func sendEmailArgs(ctx context.Context, in sendEmailInput) ([]string, func(), error) {
 	noop := func() {}
 	if len(in.To) == 0 {
 		return nil, noop, fmt.Errorf("to requires at least one address")
@@ -386,7 +389,7 @@ func sendEmailArgs(in sendEmailInput) ([]string, func(), error) {
 	if err != nil {
 		return nil, noop, err
 	}
-	paths, cleanup, err := materializeAttachments(in.Attachments)
+	paths, cleanup, err := materializeAttachments(ctx, in.Attachments)
 	if err != nil {
 		return nil, noop, err
 	}

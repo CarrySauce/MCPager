@@ -17,9 +17,9 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 | `list_accounts` | `account list` on all three, joined by name, plus `description` from this config when set |
 | `list_email_folders` | `himalaya mailbox list` |
 | `list_emails` | `himalaya envelope list` |
-| `read_email` | `himalaya message read`. Set `attachments` to also return each file's `filename` and base64 `data` |
+| `read_email` | `himalaya message read`. Set `attachments` to also return each file's `filename` and base64 `data`. Clients do not fetch a URL in that result, so the bytes stay inline |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set. `attachments` take `filename`, `mime`, and base64 `data`. A path is only for a file already on the server |
+| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set. `attachments` take `filename`, `mime`, and base64 `data`, or an `http` or `https` `url` |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` |
 | `list_calendars` | `calendula calendar list` |

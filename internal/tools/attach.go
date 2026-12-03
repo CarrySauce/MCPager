@@ -2,28 +2,38 @@ package tools
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// maxAttachmentDownload is how many bytes of one http(s) attachment are kept.
+const maxAttachmentDownload = 32 << 20
+
 // sendAttachment is one file on send_email.
 //
-// A JSON string, or an object with path, is a file already on this server.
-// The chat case does not have a path. It sends the same fields read_email
-// returns: filename, mime, and base64 data. mimeType and data are the SDK
-// image fields, and mimeType plus blob are the SDK embedded-resource fields.
-// ImageContent and EmbeddedResource cannot be the argument type: the image
-// struct has no JSON tags, and a []byte schema is an array of integers, so a
-// base64 string would be rejected before it is decoded.
+// This server is remote, so a client file is not on its disk. The chat case
+// sends filename, mime, and base64 data, the same fields read_email returns.
+// mimeType and data are the SDK image fields. mimeType and blob are the SDK
+// embedded-resource fields. url is an http or https address the server
+// downloads. A path is refused.
+//
+// ImageContent cannot be the argument type: it has no JSON tags, and a
+// []byte schema is an array of integers, so a base64 string would be rejected
+// before it is decoded.
 type sendAttachment struct {
-	Path     string `json:"path,omitempty" jsonschema:"Path of a file already on this server. Omit when the file bytes are passed."`
 	Filename string `json:"filename,omitempty" jsonschema:"File name. The same field read_email returns."`
 	Name     string `json:"name,omitempty" jsonschema:"File name when filename is unset."`
 	MIME     string `json:"mime,omitempty" jsonschema:"Media type. The same field read_email returns."`
@@ -31,24 +41,29 @@ type sendAttachment struct {
 	Data     string `json:"data,omitempty" jsonschema:"Base64 file bytes. The same field read_email returns."`
 	Blob     string `json:"blob,omitempty" jsonschema:"Base64 file bytes when data is unset."`
 	URI      string `json:"uri,omitempty" jsonschema:"File name taken from the end of this value when no name is set."`
+	URL      string `json:"url,omitempty" jsonschema:"http or https address of a file to download and attach."`
 
 	raw    []byte
 	hasRaw bool
 }
 
-// UnmarshalJSON accepts a server path string, the read_email attachment
-// object, an image or audio object, or an embedded resource.
+// UnmarshalJSON accepts the read_email attachment object, an image or audio
+// object, an embedded resource, or an object with url. A string is a server
+// path, which this remote server refuses.
 func (a *sendAttachment) UnmarshalJSON(raw []byte) error {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return fmt.Errorf("attachments entry is empty")
 	}
 	if raw[0] == '"' {
-		return json.Unmarshal(raw, &a.Path)
+		return fmt.Errorf("attachments path is not accepted")
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return fmt.Errorf("attachments: %w", err)
+	}
+	if pathRaw := bytes.TrimSpace(obj["path"]); len(pathRaw) > 0 && !bytes.Equal(pathRaw, []byte("null")) {
+		return fmt.Errorf("attachments path is not accepted")
 	}
 	kind, err := jsonString(obj["type"])
 	if err != nil {
@@ -56,10 +71,6 @@ func (a *sendAttachment) UnmarshalJSON(raw []byte) error {
 	}
 	if res := obj["resource"]; kind == "resource" && len(bytes.TrimSpace(res)) > 0 && !bytes.Equal(bytes.TrimSpace(res), []byte("null")) {
 		return a.fromResource(res)
-	}
-	a.Path, err = jsonString(obj["path"])
-	if err != nil {
-		return err
 	}
 	a.Filename, err = jsonString(obj["filename"])
 	if err != nil {
@@ -86,6 +97,10 @@ func (a *sendAttachment) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	a.URI, err = jsonString(obj["uri"])
+	if err != nil {
+		return err
+	}
+	a.URL, err = jsonString(obj["url"])
 	if err != nil {
 		return err
 	}
@@ -128,9 +143,9 @@ func jsonString(raw json.RawMessage) (string, error) {
 	return s, nil
 }
 
-// sendEmailSchema is the inferred send_email schema, with each attachment
-// allowed to be a path string or an object. Extra object fields are kept so
-// a read_email attachment, which also carries id and size, still validates.
+// sendEmailSchema is the inferred send_email schema. Extra object fields stay
+// allowed so a read_email attachment, which also carries id and size, still
+// validates. filename, mime, and data may be null on that object.
 func sendEmailSchema() *jsonschema.Schema {
 	schema, err := jsonschema.For[sendEmailInput](nil)
 	if err != nil {
@@ -142,19 +157,13 @@ func sendEmailSchema() *jsonschema.Schema {
 	}
 	objectSchema := prop.Items
 	objectSchema.AdditionalProperties = &jsonschema.Schema{}
-	for _, key := range []string{"path", "filename", "name", "mime", "mimeType", "data", "blob", "uri"} {
+	for _, key := range []string{"filename", "name", "mime", "mimeType", "data", "blob", "uri", "url"} {
 		field := objectSchema.Properties[key]
 		if field == nil {
 			continue
 		}
 		field.Type = ""
 		field.Types = []string{"null", "string"}
-	}
-	prop.Items = &jsonschema.Schema{
-		AnyOf: []*jsonschema.Schema{
-			{Type: "string"},
-			objectSchema,
-		},
 	}
 	return schema
 }
@@ -225,9 +234,9 @@ func decode64(s string) ([]byte, error) {
 }
 
 // materializeAttachments returns a path the mail command can attach for
-// each item. Byte files are written under a temp directory. cleanup removes
-// that directory and leaves a path that was already on the server in place.
-func materializeAttachments(items []sendAttachment) ([]string, func(), error) {
+// each item. Chat bytes and downloaded URL bytes are written under one temp
+// directory. cleanup removes that directory.
+func materializeAttachments(ctx context.Context, items []sendAttachment) ([]string, func(), error) {
 	noop := func() {}
 	if len(items) == 0 {
 		return nil, noop, nil
@@ -245,7 +254,7 @@ func materializeAttachments(items []sendAttachment) ([]string, func(), error) {
 	paths := make([]string, 0, len(items))
 	used := map[string]int{}
 	for _, item := range items {
-		path, err := materializeOne(item, &dir, used)
+		path, err := materializeOne(ctx, item, &dir, used)
 		if err != nil {
 			return fail(err)
 		}
@@ -257,16 +266,27 @@ func materializeAttachments(items []sendAttachment) ([]string, func(), error) {
 	return paths, cleanup, nil
 }
 
-func materializeOne(item sendAttachment, dir *string, used map[string]int) (string, error) {
+func materializeOne(ctx context.Context, item sendAttachment, dir *string, used map[string]int) (string, error) {
 	body, hasBody, err := item.fileBytes()
 	if err != nil {
 		return "", err
 	}
-	if item.Path != "" && hasBody {
-		return "", fmt.Errorf("attachments set path and file bytes")
+	if item.URL != "" && hasBody {
+		return "", fmt.Errorf("attachments set url and file bytes")
 	}
-	if item.Path != "" {
-		return readableFile(item.Path)
+	if item.URL != "" {
+		fetched, fetchedMIME, err := downloadAttachment(ctx, item.URL)
+		if err != nil {
+			return "", err
+		}
+		body = fetched
+		hasBody = true
+		if item.mediaType() == "" {
+			item.MIME = fetchedMIME
+		}
+		if item.displayName() == "" {
+			item.Filename = urlBase(item.URL)
+		}
 	}
 	if !hasBody {
 		return "", fmt.Errorf("attachments entry has no file")
@@ -286,25 +306,67 @@ func materializeOne(item sendAttachment, dir *string, used map[string]int) (stri
 	return path, nil
 }
 
-func readableFile(path string) (string, error) {
-	if err := oneLine("attachments", path); err != nil {
-		return "", err
+// downloadAttachment GETs an http or https URL. It never sends the MCP
+// bearer. A redirect that is not http or https, including a local file, is
+// refused, and Authorization is stripped on every hop.
+func downloadAttachment(ctx context.Context, raw string) ([]byte, string, error) {
+	if err := oneLine("url", raw); err != nil {
+		return nil, "", err
 	}
-	if strings.TrimSpace(path) == "" {
-		return "", fmt.Errorf("attachments path is empty")
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !httpScheme(parsed) || parsed.Host == "" {
+		return nil, "", fmt.Errorf("attachments url must be http or https")
 	}
-	abs, err := filepath.Abs(path)
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("attachments url redirected too many times")
+			}
+			if !httpScheme(req.URL) || req.URL.Host == "" {
+				return fmt.Errorf("attachments url redirect is not http or https")
+			}
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return "", fmt.Errorf("attachments: %w", err)
+		return nil, "", fmt.Errorf("attachments url: %w", err)
 	}
-	info, err := os.Stat(abs)
+	req.Header.Del("Authorization")
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("attachments: %w", err)
+		return nil, "", fmt.Errorf("attachments url: %w", err)
 	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("attachments path is not a file")
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("attachments url returned %d", resp.StatusCode)
 	}
-	return abs, nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAttachmentDownload+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("attachments url: %w", err)
+	}
+	if len(body) > maxAttachmentDownload {
+		return nil, "", fmt.Errorf("attachments url is larger than %d bytes", maxAttachmentDownload)
+	}
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return body, mediaType, nil
+}
+
+func httpScheme(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	return u.Scheme == "http" || u.Scheme == "https"
+}
+
+func urlBase(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(parsed.Path)
 }
 
 func ensureAttachDir(dir *string) error {
