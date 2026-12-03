@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -317,14 +319,23 @@ func downloadAttachment(ctx context.Context, raw string) ([]byte, string, error)
 	if err != nil || !httpScheme(parsed) || parsed.Host == "" {
 		return nil, "", fmt.Errorf("attachments url must be http or https")
 	}
+	if err := attachmentHostAllowed(ctx, parsed.Hostname()); err != nil {
+		return nil, "", err
+	}
 	client := &http.Client{
 		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			DialContext: dialPublicAttachment,
+		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return fmt.Errorf("attachments url redirected too many times")
 			}
 			if !httpScheme(req.URL) || req.URL.Host == "" {
 				return fmt.Errorf("attachments url redirect is not http or https")
+			}
+			if err := attachmentHostAllowed(req.Context(), req.URL.Hostname()); err != nil {
+				return err
 			}
 			req.Header.Del("Authorization")
 			return nil
@@ -354,6 +365,104 @@ func downloadAttachment(ctx context.Context, raw string) ([]byte, string, error)
 	return body, mediaType, nil
 }
 
+// attachmentHostAllowed refuses addresses that are not globally routable.
+// That includes loopback, RFC 1918, link-local (including 169.254.169.254),
+// multicast, the unspecified address, the rest of 0.0.0.0/8, and RFC 6598
+// shared space 100.64.0.0/10. Every resolved address must pass, so one
+// non-public answer blocks the name. The check runs before a download.
+func attachmentHostAllowed(ctx context.Context, host string) error {
+	ips, err := lookupAttachmentIPs(ctx, host)
+	if err != nil {
+		return fmt.Errorf("attachments url: %w", err)
+	}
+	if len(ips) == 0 {
+		return fmt.Errorf("attachments url host is not public")
+	}
+	for _, ip := range ips {
+		if !publicAttachmentIP(ip) {
+			return fmt.Errorf("attachments url host is not public")
+		}
+	}
+	return nil
+}
+
+func lookupAttachmentIPs(ctx context.Context, host string) ([]net.IP, error) {
+	host = strings.TrimSuffix(host, ".")
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		if addr.IP != nil {
+			ips = append(ips, addr.IP)
+		}
+	}
+	return ips, nil
+}
+
+func publicAttachmentIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	// To4 covers IPv4 and IPv4-mapped IPv6. IsPrivate is RFC 1918 only, and
+	// IsUnspecified is only 0.0.0.0, so these two ranges are checked here.
+	if ip4 := ip.To4(); ip4 != nil {
+		// 0.0.0.0/8, "this network" (RFC 1122).
+		if ip4[0] == 0 {
+			return false
+		}
+		// 100.64.0.0/10, shared address space (RFC 6598), including
+		// 100.100.100.200.
+		if ip4[0] == 100 && ip4[1]&0xc0 == 64 {
+			return false
+		}
+	}
+	return !ip.IsLoopback() &&
+		!ip.IsPrivate() &&
+		!ip.IsLinkLocalUnicast() &&
+		!ip.IsLinkLocalMulticast() &&
+		!ip.IsInterfaceLocalMulticast() &&
+		!ip.IsMulticast() &&
+		!ip.IsUnspecified()
+}
+
+// dialPublicAttachment connects only to addresses that were public at dial
+// time. A name that resolves to a private address is not followed.
+func dialPublicAttachment(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := lookupAttachmentIPs(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	public := make([]net.IP, 0, len(ips))
+	for _, ip := range ips {
+		if !publicAttachmentIP(ip) {
+			return nil, fmt.Errorf("attachments url host is not public")
+		}
+		public = append(public, ip)
+	}
+	if len(public) == 0 {
+		return nil, fmt.Errorf("attachments url host is not public")
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	var last error
+	for _, ip := range public {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		last = err
+	}
+	return nil, last
+}
+
 func httpScheme(u *url.URL) bool {
 	if u == nil {
 		return false
@@ -363,10 +472,14 @@ func httpScheme(u *url.URL) bool {
 
 func urlBase(raw string) string {
 	parsed, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || parsed.Path == "" || parsed.Path == "/" {
 		return ""
 	}
-	return filepath.Base(parsed.Path)
+	base := path.Base(parsed.Path)
+	if base == "." || base == "/" || base == ".." {
+		return ""
+	}
+	return base
 }
 
 func ensureAttachDir(dir *string) error {
@@ -386,9 +499,9 @@ func attachmentName(raw, mime string) (string, error) {
 	if name == "" {
 		name = "attachment"
 	}
-	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
 	name = strings.TrimSpace(strings.TrimLeft(name, "."))
-	if name == "" || name == "." || name == ".." {
+	if name == "" || name == "." || name == ".." || name == "/" {
 		name = "attachment"
 	}
 	if err := oneLine("filename", name); err != nil {
@@ -402,15 +515,23 @@ func attachmentName(raw, mime string) (string, error) {
 	return name, nil
 }
 
+// uniqueName returns a temp name that is not already reserved, including
+// names this function itself generated. used records every returned name.
 func uniqueName(used map[string]int, name string) string {
-	if used[name] == 0 {
+	if _, ok := used[name]; !ok {
 		used[name] = 1
 		return name
 	}
-	used[name]++
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	return fmt.Sprintf("%s-%d%s", stem, used[name], ext)
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
+		if _, ok := used[candidate]; ok {
+			continue
+		}
+		used[candidate] = 1
+		return candidate
+	}
 }
 
 func mimeExt(mime string) string {
