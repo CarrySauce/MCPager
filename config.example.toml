@@ -18,6 +18,14 @@ path = "/mcp"
 # A present Origin that is not listed is rejected.
 allowed_origins = []
 
+# Optional description for an account the CLIs already define. The table
+# name is that account name. list_accounts returns description when it is
+# set, and still lists an account that has none. This does not create an
+# account. Do not put a secret in it.
+#
+# [accounts.work]
+# description = "Work mail, calendar, and contacts"
+
 # Extra -c files for each CLI, first path first. Empty uses that CLI's
 # own default search. The same [accounts.<name>] in each CLI is one account.
 [cli.himalaya]

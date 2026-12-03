@@ -24,6 +24,40 @@ func TestLoadExample(t *testing.T) {
 			t.Fatalf("%s config paths: %#v", name, paths[name])
 		}
 	}
+	if len(cfg.AccountDescriptions()) != 0 {
+		t.Fatalf("example config sets account descriptions: %#v", cfg.AccountDescriptions())
+	}
+}
+
+func TestAccountDescriptions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	body := `
+listen = "127.0.0.1:9"
+
+[accounts.work]
+description = "  Work mail and calendar  "
+
+[accounts.mailonly]
+description = "   "
+
+[accounts.ghost]
+description = "A token is not this field"
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.AccountDescriptions()
+	if len(got) != 2 || got["work"] != "Work mail and calendar" || got["ghost"] != "A token is not this field" {
+		t.Fatalf("%#v", got)
+	}
+	if _, ok := got["mailonly"]; ok {
+		t.Fatalf("blank description was kept: %#v", got)
+	}
 }
 
 func TestRejectToken(t *testing.T) {

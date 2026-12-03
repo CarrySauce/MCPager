@@ -49,11 +49,11 @@ func main() {
 
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcpager",
-		Version: "0.4.2",
+		Version: "0.4.3",
 	}, &mcp.ServerOptions{
 		Instructions: tools.Instructions,
 	})
-	tools.Register(mcpServer, runner)
+	tools.Register(mcpServer, runner, cfg.AccountDescriptions())
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		server.StreamableOptions(cfg.Listen),

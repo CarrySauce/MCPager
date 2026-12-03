@@ -45,6 +45,8 @@ cardamum --json -a work card list
 
 Pass `--json`. Pass `-a <name>` when the tool targets one account. When MCPager config sets `[cli.<name>].config`, pass those paths as repeated `-c` flags, first path first. Leave them empty to use the CLI default search. The JSON list shape is `{"accounts":[{"name","default","backends","notBuilt"}]}`.
 
+`list_accounts` adds `description` from `[accounts.<name>].description` in the MCPager config when that string is set. The field is documented in `config.example.toml`. An account with no description is still listed. A description does not create an account, and it is not read from the CLI configs.
+
 A name present in only one CLI is still that account. The other domains are absent.
 
 ## Transport and auth
@@ -94,12 +96,12 @@ The vocabulary in that text is email, folder, event, contact, and account. Each 
 
 | Tool | CLI command |
 | --- | --- |
-| `list_accounts` | `account list` on himalaya, calendula, and cardamum, joined in `internal/accounts` |
+| `list_accounts` | `account list` on himalaya, calendula, and cardamum, joined in `internal/accounts`. `description` is the MCPager config string for that name, when set. |
 | `list_email_folders` | `himalaya mailbox list` |
 | `list_emails` | `himalaya envelope list` |
-| `read_email` | `himalaya message read` |
+| `read_email` | `himalaya message read`. With `attachments` set, also `himalaya attachment list` and `himalaya attachment download --stdout` for each part. The added objects are `{id, mime, filename, size, data}`, and `data` is base64. No file is written. Do not replace that with an HTTP URL: current clients do not fetch a URL from a tool result. |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send`. With `replyTo`, the same flags go to `himalaya message reply --send`, which sets `In-Reply-To` and `References` from that Inbox email. Omit `replyTo` for a new email. The subject is the caller's. |
+| `send_email` | `himalaya message compose --send`. An attachment object is `filename`, `mime`, and base64 `data`, the same fields `read_email` returns. `mimeType` with `data` or `blob` is the SDK image or embedded-resource form. `url` is http or https; the server downloads it and does not send the MCP bearer or follow a redirect onto a local file. Bytes are written to a temp file, passed as `--attach`, and deleted. A server path is refused. With `replyTo`, the same flags go to `himalaya message reply --send`, which sets `In-Reply-To` and `References` from that Inbox email. Omit `replyTo` for a new email. The subject is the caller's. |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` (`--from` is the source folder, `--to` the destination) |
 | `list_calendars` | `calendula calendar list` |

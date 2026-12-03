@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Row is one object from a CLI `account list` JSON document.
@@ -23,11 +24,13 @@ type Domain struct {
 }
 
 // Account is one joined name. Mail, calendar, and contacts are independent.
+// Description is set from the MCPager config when that name has one.
 type Account struct {
-	Name     string  `json:"name"`
-	Mail     *Domain `json:"mail"`
-	Calendar *Domain `json:"calendar"`
-	Contacts *Domain `json:"contacts"`
+	Name        string  `json:"name"`
+	Description string  `json:"description,omitempty"`
+	Mail        *Domain `json:"mail"`
+	Calendar    *Domain `json:"calendar"`
+	Contacts    *Domain `json:"contacts"`
 }
 
 // ParseList reads the `accounts` array of a CLI account-list object.
@@ -90,6 +93,23 @@ func Join(mail, calendar, contacts []Row) []Account {
 		out = append(out, account)
 	}
 	return out
+}
+
+// ApplyDescriptions sets Description from the MCPager config.
+// A name that is not in list is ignored, and an empty description is ignored.
+// Every account already in list is kept.
+func ApplyDescriptions(list []Account, descriptions map[string]string) []Account {
+	if len(list) == 0 || len(descriptions) == 0 {
+		return list
+	}
+	for i := range list {
+		desc := strings.TrimSpace(descriptions[list[i].Name])
+		if desc == "" {
+			continue
+		}
+		list[i].Description = desc
+	}
+	return list
 }
 
 func index(rows []Row) map[string]Row {
