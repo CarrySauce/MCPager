@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -37,16 +39,15 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 	})
 
 	// read_email runs `himalaya message read`.
+	// When attachments is set, it also runs `himalaya attachment list` and
+	// `himalaya attachment download --stdout` for each part. Those parts
+	// are added to the read result. No file is written.
 	add(server, &mcp.Tool{
 		Name:        "read_email",
-		Description: "Read one email and return its body.",
+		Description: "Read one email and return its body, plus attachment filename and base64 data when attachments is set.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, in readEmailInput) (any, error) {
-		args, err := readEmailArgs(in)
-		if err != nil {
-			return nil, err
-		}
-		return run(ctx, runner, "himalaya", args)
+		return readEmail(ctx, runner, in)
 	})
 
 	// search_emails runs `himalaya envelope search`. query is one string
@@ -64,12 +65,14 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 	})
 
 	// send_email runs `himalaya message compose --send`.
+	// attachments are repeated `--attach` paths; the file name is the
+	// attachment name. The CLI has no inline bytes flag.
 	// replyTo switches that same send to `himalaya message reply --send`,
 	// which is how the pinned CLI sets In-Reply-To and References from the
 	// source email. The subject flag stays the caller's.
 	add(server, &mcp.Tool{
 		Name:        "send_email",
-		Description: "Send a plain-text email, threading it under replyTo when that id is set.",
+		Description: "Send a plain-text email, threading it under replyTo when that id is set, and attaching any given files.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, in sendEmailInput) (any, error) {
 		args, err := sendEmailArgs(in)
@@ -121,9 +124,10 @@ type listEmailsInput struct {
 }
 
 type readEmailInput struct {
-	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
-	MessageID string `json:"messageId" jsonschema:"Email id returned by list_emails."`
+	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Folder      string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
+	MessageID   string `json:"messageId" jsonschema:"Email id returned by list_emails."`
+	Attachments bool   `json:"attachments,omitempty" jsonschema:"When true, also return attachments with filename and base64 data."`
 }
 
 type searchEmailsInput struct {
@@ -143,16 +147,17 @@ type moveEmailInput struct {
 }
 
 type sendEmailInput struct {
-	Account string   `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
-	From    string   `json:"from,omitempty" jsonschema:"Sender address. Omit for the account address."`
-	To      []string `json:"to" jsonschema:"Recipient addresses."`
-	Cc      []string `json:"cc,omitempty" jsonschema:"Carbon-copy addresses."`
-	Bcc     []string `json:"bcc,omitempty" jsonschema:"Blind carbon-copy addresses."`
-	Subject string   `json:"subject,omitempty" jsonschema:"Subject line, sent as given."`
-	Body    string   `json:"body" jsonschema:"Plain-text body."`
-	ReplyTo string   `json:"replyTo,omitempty" jsonschema:"The id field returned by read_email for an Inbox email. When set, the sent email includes In-Reply-To and References for that email. Omit to send a new email."`
-	Save    string   `json:"save,omitempty" jsonschema:"Folder that receives the sent copy."`
-	NoSave  bool     `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent email."`
+	Account     string   `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	From        string   `json:"from,omitempty" jsonschema:"Sender address. Omit for the account address."`
+	To          []string `json:"to" jsonschema:"Recipient addresses."`
+	Cc          []string `json:"cc,omitempty" jsonschema:"Carbon-copy addresses."`
+	Bcc         []string `json:"bcc,omitempty" jsonschema:"Blind carbon-copy addresses."`
+	Subject     string   `json:"subject,omitempty" jsonschema:"Subject line, sent as given."`
+	Body        string   `json:"body" jsonschema:"Plain-text body."`
+	ReplyTo     string   `json:"replyTo,omitempty" jsonschema:"The id field returned by read_email for an Inbox email. When set, the sent email includes In-Reply-To and References for that email. Omit to send a new email."`
+	Attachments []string `json:"attachments,omitempty" jsonschema:"Paths of files this server can read, each attached under its file name."`
+	Save        string   `json:"save,omitempty" jsonschema:"Folder that receives the sent copy."`
+	NoSave      bool     `json:"noSave,omitempty" jsonschema:"Keep no copy of the sent email."`
 }
 
 func listEmailArgs(in listEmailsInput) ([]string, error) {
@@ -179,8 +184,104 @@ func listEmailArgs(in listEmailsInput) ([]string, error) {
 	return args, nil
 }
 
+func readEmail(ctx context.Context, runner *cli.Runner, in readEmailInput) (any, error) {
+	args, err := readEmailArgs(in)
+	if err != nil {
+		return nil, err
+	}
+	obj, err := run(ctx, runner, "himalaya", args)
+	if err != nil || !in.Attachments {
+		return obj, err
+	}
+	message, ok := obj.(map[string]any)
+	if !ok || message == nil {
+		return nil, fmt.Errorf("read_email returned no message")
+	}
+	files, err := readAttachments(ctx, runner, in)
+	if err != nil {
+		return nil, err
+	}
+	message["attachments"] = files
+	return message, nil
+}
+
+func readAttachments(ctx context.Context, runner *cli.Runner, in readEmailInput) ([]any, error) {
+	args, err := attachmentListArgs(in)
+	if err != nil {
+		return nil, err
+	}
+	listed, err := run(ctx, runner, "himalaya", args)
+	if err != nil {
+		return nil, err
+	}
+	obj, ok := listed.(map[string]any)
+	if !ok || obj == nil {
+		return nil, fmt.Errorf("attachment list returned no object")
+	}
+	rows, _ := obj["attachments"].([]any)
+	files := make([]any, 0, len(rows))
+	for _, row := range rows {
+		item, ok := row.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("attachment list entry is not an object")
+		}
+		id, _ := item["id"].(string)
+		if id == "" {
+			return nil, fmt.Errorf("attachment list entry has no id")
+		}
+		downloadArgs, err := attachmentDownloadArgs(in, id)
+		if err != nil {
+			return nil, err
+		}
+		part, err := run(ctx, runner, "himalaya", downloadArgs)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, part)
+	}
+	return files, nil
+}
+
 func readEmailArgs(in readEmailInput) ([]string, error) {
 	return emailIDArgs(in, "read")
+}
+
+func attachmentListArgs(in readEmailInput) ([]string, error) {
+	args, err := withAccount(in.Account, "attachment", "list")
+	if err != nil {
+		return nil, err
+	}
+	if in.Folder != "" {
+		args, err = appendLine(args, "mailbox", in.Folder)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return appendPositional(args, in.MessageID, "messageId")
+}
+
+func attachmentDownloadArgs(in readEmailInput, partID string) ([]string, error) {
+	if err := oneLine("attachment", partID); err != nil {
+		return nil, err
+	}
+	if partID == "" {
+		return nil, fmt.Errorf("attachment id is required")
+	}
+	args, err := withAccount(in.Account, "attachment", "download", "--stdout")
+	if err != nil {
+		return nil, err
+	}
+	if in.Folder != "" {
+		args, err = appendLine(args, "mailbox", in.Folder)
+		if err != nil {
+			return nil, err
+		}
+	}
+	args, err = appendPositional(args, in.MessageID, "messageId")
+	if err != nil {
+		return nil, err
+	}
+	return append(args, partID), nil
 }
 
 func deleteEmailArgs(in readEmailInput) ([]string, error) {
@@ -283,6 +384,14 @@ func sendEmailArgs(in sendEmailInput) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	paths, err := readableFiles(in.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	args, err = appendLines(args, "attach", paths)
+	if err != nil {
+		return nil, err
+	}
 	if in.Save != "" {
 		args, err = appendLine(args, "save", in.Save)
 		if err != nil {
@@ -296,4 +405,34 @@ func sendEmailArgs(in sendEmailInput) ([]string, error) {
 		return appendPositional(args, in.ReplyTo, "replyTo")
 	}
 	return args, nil
+}
+
+// readableFiles checks each path and returns its absolute form.
+// The mail CLI attaches a path, and the file name becomes the attachment name.
+func readableFiles(paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if err := oneLine("attachments", path); err != nil {
+			return nil, err
+		}
+		if path == "" {
+			return nil, fmt.Errorf("attachments path is empty")
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, fmt.Errorf("attachments: %w", err)
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			return nil, fmt.Errorf("attachments: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("attachments path is not a file")
+		}
+		out = append(out, abs)
+	}
+	return out, nil
 }

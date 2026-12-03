@@ -4,6 +4,8 @@ One static binary that serves MCP over stateless Streamable HTTP and wraps the P
 
 Accounts are joined by name. `[accounts.work]` in each CLI's own config is the same account. The server does not speak IMAP, CalDAV, or CardDAV. It runs the pinned CLIs.
 
+`list_accounts` includes `description` when this server's config sets `[accounts.<name>].description` for that name. The field is documented in `config.example.toml`. An account with no description is still listed, and a description does not create an account.
+
 Auth is the `MCPAGER_TOKEN` environment variable, sent as `Authorization: Bearer`. There is no OAuth. The example config has no secrets. Do not commit a CLI config, a password, or a token.
 
 ## Tools
@@ -12,12 +14,12 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 
 | Tool | Command |
 | --- | --- |
-| `list_accounts` | `account list` on all three, joined by name |
+| `list_accounts` | `account list` on all three, joined by name, plus `description` from this config when set |
 | `list_email_folders` | `himalaya mailbox list` |
 | `list_emails` | `himalaya envelope list` |
-| `read_email` | `himalaya message read` |
+| `read_email` | `himalaya message read`. Set `attachments` to also return each file's `filename` and base64 `data` |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set |
+| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set. Optional `attachments` are file paths passed as `--attach` |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` |
 | `list_calendars` | `calendula calendar list` |

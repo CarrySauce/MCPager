@@ -1,6 +1,10 @@
 package accounts
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestJoinByName(t *testing.T) {
 	mail := []Row{
@@ -33,6 +37,44 @@ func TestJoinByName(t *testing.T) {
 	}
 	if work.Contacts == nil || work.Contacts.Default || work.Contacts.NotBuilt[0] != "jmap" {
 		t.Fatalf("work contacts: %+v", work.Contacts)
+	}
+}
+
+func TestApplyDescriptions(t *testing.T) {
+	list := []Account{
+		{Name: "mailonly", Mail: &Domain{Backends: []string{"maildir"}, NotBuilt: []string{}}},
+		{Name: "work", Mail: &Domain{Backends: []string{"imap"}, NotBuilt: []string{}}},
+	}
+	got := ApplyDescriptions(list, map[string]string{
+		"work":     " Work mail ",
+		"ghost":    "Not a CLI account",
+		"mailonly": "   ",
+	})
+	if len(got) != 2 {
+		t.Fatalf("len %d: %+v", len(got), got)
+	}
+	if got[0].Name != "mailonly" || got[0].Description != "" || got[0].Mail == nil {
+		t.Fatalf("mailonly: %+v", got[0])
+	}
+	if got[1].Name != "work" || got[1].Description != "Work mail" {
+		t.Fatalf("work: %+v", got[1])
+	}
+	raw, err := json.Marshal(got[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "description") {
+		t.Fatalf("empty description was encoded: %s", raw)
+	}
+	raw, err = json.Marshal(got[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"description":"Work mail"`) {
+		t.Fatalf("work json: %s", raw)
+	}
+	if ApplyDescriptions(nil, map[string]string{"work": "x"}) != nil {
+		t.Fatal("nil list grew an account")
 	}
 }
 

@@ -10,10 +10,18 @@ import (
 
 // File is the on-disk MCPager config. It never carries the bearer token.
 type File struct {
-	Listen         string    `toml:"listen"`
-	Path           string    `toml:"path"`
-	AllowedOrigins []string  `toml:"allowed_origins"`
-	CLI            CLIConfig `toml:"cli"`
+	Listen         string             `toml:"listen"`
+	Path           string             `toml:"path"`
+	AllowedOrigins []string           `toml:"allowed_origins"`
+	Accounts       map[string]Account `toml:"accounts"`
+	CLI            CLIConfig          `toml:"cli"`
+}
+
+// Account is an optional description for one account name.
+// The name matches [accounts.<name>] in the CLI configs. It does not
+// create an account, and it holds no secret.
+type Account struct {
+	Description string `toml:"description"`
 }
 
 // CLIConfig holds optional -c paths for each wrapped CLI.
@@ -57,6 +65,27 @@ func Load(path string) (File, error) {
 		return File{}, fmt.Errorf("path must start with /")
 	}
 	return cfg, nil
+}
+
+// AccountDescriptions is the trimmed description for each named account.
+// An empty description is left out. The map does not create accounts.
+func (f File) AccountDescriptions() map[string]string {
+	if len(f.Accounts) == 0 {
+		return nil
+	}
+	out := make(map[string]string)
+	for name, account := range f.Accounts {
+		name = strings.TrimSpace(name)
+		desc := strings.TrimSpace(account.Description)
+		if name == "" || desc == "" {
+			continue
+		}
+		out[name] = desc
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // CLIConfigPaths is the -c list for each CLI, in join-key order.
