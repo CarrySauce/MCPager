@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/CarrySauce/mcpager/internal/accounts"
@@ -32,10 +33,10 @@ func TestArgGuards(t *testing.T) {
 	if _, err := withAccount("-work", "envelope", "list"); err == nil {
 		t.Fatal("account starting with a dash was accepted")
 	}
-	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}); err == nil {
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}) == nil {
 		t.Fatal("save and noSave together were accepted")
 	}
-	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", ReplyTo: "bad\nid"}); err == nil {
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", ReplyTo: "bad\nid"}) == nil {
 		t.Fatal("replyTo with a newline was accepted")
 	}
 	if _, err := createEventArgs(createEventInput{Summary: "x", Start: "2026-12-01", End: "2026-12-02", Duration: "P1D"}); err == nil {
@@ -57,14 +58,20 @@ func TestArgGuards(t *testing.T) {
 	if _, err := moveEmailArgs(moveEmailInput{MessageID: "id"}); err == nil {
 		t.Fatal("move without a destination was accepted")
 	}
-	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []string{"/no/such/mcpager-attachment"}}); err == nil {
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Path: "/no/such/mcpager-attachment"}}}) == nil {
 		t.Fatal("missing attachment was accepted")
 	}
-	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []string{"bad\npath"}}); err == nil {
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Path: "bad\npath"}}}) == nil {
 		t.Fatal("attachment path with a newline was accepted")
 	}
-	if _, err := sendEmailArgs(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []string{t.TempDir()}}); err == nil {
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Path: t.TempDir()}}}) == nil {
 		t.Fatal("attachment directory was accepted")
+	}
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Filename: "photo.jpg", MIME: "image/jpeg", Data: "!!!!"}}}) == nil {
+		t.Fatal("invalid attachment base64 was accepted")
+	}
+	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{}}}) == nil {
+		t.Fatal("empty attachment was accepted")
 	}
 }
 
@@ -256,16 +263,13 @@ addressbook.default = "people"
 	if replyID == "" {
 		t.Fatalf("id: %#v", env["id"])
 	}
-	replyArgs, err := sendEmailArgs(sendEmailInput{
+	replyArgs := sendArgs(t, sendEmailInput{
 		Account: "work",
 		To:      []string{"ada@example.com"},
 		Subject: "Threaded note",
 		Body:    "Reply body",
 		ReplyTo: replyID,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Print the message reply would send. --send is what puts it on the
 	// wire; dropping it here keeps the test from sending mail.
 	rawReply := printUnsent(t, ctx, runner, himalaya, replyArgs)
@@ -500,7 +504,8 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 				t.Errorf("send_email replyTo = %#v", props["replyTo"])
 			}
 			attachments, ok := props["attachments"].(map[string]any)
-			if !ok || !strings.Contains(fmt.Sprint(attachments["description"]), "file name") {
+			text := fmt.Sprint(attachments["description"])
+			if !ok || !strings.Contains(text, "filename") || !strings.Contains(text, "base64") || !strings.Contains(text, "path") {
 				t.Errorf("send_email attachments = %#v", props["attachments"])
 			}
 		}
@@ -564,14 +569,14 @@ func TestMailAndEventArgv(t *testing.T) {
 	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
 	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
-	got, err = sendEmailArgs(sendEmailInput{
+	got = sendArgs(t, sendEmailInput{
 		Account: "work",
 		To:      []string{"ada@example.com"},
 		Subject: "Note",
 		Body:    "Sent body",
 		NoSave:  true,
 	})
-	mustArgs(t, got, err, "-a", "work", "message", "compose", "--send", "--to=ada@example.com", "--subject=Note", "--body=Sent body", "--no-save")
+	mustArgs(t, got, nil, "-a", "work", "message", "compose", "--send", "--to=ada@example.com", "--subject=Note", "--body=Sent body", "--no-save")
 	note := filepath.Join(t.TempDir(), "note.txt")
 	other := filepath.Join(t.TempDir(), "other.txt")
 	if err := os.WriteFile(note, []byte("hello attachment"), 0o600); err != nil {
@@ -588,16 +593,16 @@ func TestMailAndEventArgv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = sendEmailArgs(sendEmailInput{
+	got = sendArgs(t, sendEmailInput{
 		Account:     "work",
 		To:          []string{"ada@example.com"},
 		Subject:     "Note",
 		Body:        "Sent body",
 		NoSave:      true,
-		Attachments: []string{note, other},
+		Attachments: []sendAttachment{{Path: note}, {Path: other}},
 	})
-	mustArgs(t, got, err, "-a", "work", "message", "compose", "--send", "--to=ada@example.com", "--subject=Note", "--body=Sent body", "--attach="+note, "--attach="+other, "--no-save")
-	got, err = sendEmailArgs(sendEmailInput{
+	mustArgs(t, got, nil, "-a", "work", "message", "compose", "--send", "--to=ada@example.com", "--subject=Note", "--body=Sent body", "--attach="+note, "--attach="+other, "--no-save")
+	got = sendArgs(t, sendEmailInput{
 		Account: "work",
 		To:      []string{"ada@example.com"},
 		Subject: "Threaded note",
@@ -605,17 +610,17 @@ func TestMailAndEventArgv(t *testing.T) {
 		NoSave:  true,
 		ReplyTo: "42",
 	})
-	mustArgs(t, got, err, "-a", "work", "message", "reply", "--send", "--to=ada@example.com", "--subject=Threaded note", "--body=Reply body", "--no-save", "--", "42")
-	got, err = sendEmailArgs(sendEmailInput{
+	mustArgs(t, got, nil, "-a", "work", "message", "reply", "--send", "--to=ada@example.com", "--subject=Threaded note", "--body=Reply body", "--no-save", "--", "42")
+	got = sendArgs(t, sendEmailInput{
 		Account:     "work",
 		To:          []string{"ada@example.com"},
 		Subject:     "Threaded note",
 		Body:        "Reply body",
 		NoSave:      true,
 		ReplyTo:     "42",
-		Attachments: []string{note},
+		Attachments: []sendAttachment{{Path: note}},
 	})
-	mustArgs(t, got, err, "-a", "work", "message", "reply", "--send", "--to=ada@example.com", "--subject=Threaded note", "--body=Reply body", "--attach="+note, "--no-save", "--", "42")
+	mustArgs(t, got, nil, "-a", "work", "message", "reply", "--send", "--to=ada@example.com", "--subject=Threaded note", "--body=Reply body", "--attach="+note, "--no-save", "--", "42")
 
 	got, err = getEventArgs(eventRefInput{Account: "work", Calendar: "personal", EventID: "evt-1"})
 	mustArgs(t, got, err, "-a", "work", "event", "read", "--calendar=personal", "--", "evt-1")
@@ -742,17 +747,18 @@ message.send.save-copy = false
 		t.Fatalf("content: %q", decoded)
 	}
 
-	args, err := sendEmailArgs(sendEmailInput{
+	args, cleanup, err := sendEmailArgs(sendEmailInput{
 		Account:     "work",
 		To:          []string{"ada@example.com"},
 		Subject:     "Note with a file",
 		Body:        "Sent body",
 		NoSave:      true,
-		Attachments: []string{note},
+		Attachments: []sendAttachment{{Path: note}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	// --send is stripped, so this prints the message and does not send it.
 	raw := printUnsent(t, ctx, runner, himalaya, args)
 	if !strings.Contains(raw, "Content-Disposition: attachment") || !strings.Contains(raw, "note.txt") {
@@ -761,6 +767,156 @@ message.send.save-copy = false
 	if !strings.Contains(raw, base64.StdEncoding.EncodeToString([]byte("hello attachment"))) {
 		t.Fatalf("attachment bytes missing:\n%s", raw)
 	}
+
+	photo := []byte("photo-bytes")
+	byteArgs, byteCleanup, err := sendEmailArgs(sendEmailInput{
+		Account: "work",
+		To:      []string{"ada@example.com"},
+		Subject: "Photo",
+		Body:    "See attached",
+		NoSave:  true,
+		Attachments: []sendAttachment{{
+			Filename: "photo.jpg",
+			MIME:     "image/jpeg",
+			Data:     base64.StdEncoding.EncodeToString(photo),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byteCleanup()
+	var temp string
+	for _, arg := range byteArgs {
+		if strings.HasPrefix(arg, "--attach=") {
+			temp = strings.TrimPrefix(arg, "--attach=")
+		}
+	}
+	if filepath.Base(temp) != "photo.jpg" {
+		t.Fatalf("temp name: %q", temp)
+	}
+	// --send is stripped here too. The bytes came from the client, not a server path.
+	printed := printUnsent(t, ctx, runner, himalaya, byteArgs)
+	if !strings.Contains(printed, "photo.jpg") || !strings.Contains(printed, base64.StdEncoding.EncodeToString(photo)) {
+		t.Fatalf("photo missing:\n%s", printed)
+	}
+	byteCleanup()
+	if _, err := os.Stat(temp); !os.IsNotExist(err) {
+		t.Fatalf("temp attachment remains: %v", err)
+	}
+}
+
+func TestSendAttachmentBytes(t *testing.T) {
+	photo := []byte{0xff, 0xd8, 0xff, 0xd9}
+	encoded := base64.StdEncoding.EncodeToString(photo)
+	shapes := []string{
+		`{"filename":"photo.jpg","mime":"image/jpeg","data":"` + encoded + `","id":"3","size":4,"path":null}`,
+		`{"type":"image","mimeType":"image/jpeg","data":"` + encoded + `","name":"photo.jpg"}`,
+		`{"type":"resource","resource":{"uri":"file:///chat/photo.jpg","mimeType":"image/jpeg","blob":"` + encoded + `"}}`,
+	}
+	for _, shape := range shapes {
+		var item sendAttachment
+		if err := json.Unmarshal([]byte(shape), &item); err != nil {
+			t.Fatal(err)
+		}
+		if item.Path != "" {
+			t.Fatalf("path was required for %s", shape)
+		}
+		args, cleanup, err := sendEmailArgs(sendEmailInput{
+			To:          []string{"a@example.com"},
+			Body:        "hi",
+			Attachments: []sendAttachment{item},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var temp string
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "--attach=") {
+				temp = strings.TrimPrefix(arg, "--attach=")
+			}
+		}
+		if filepath.Base(temp) != "photo.jpg" {
+			cleanup()
+			t.Fatalf("name %q from %s", temp, shape)
+		}
+		got, err := os.ReadFile(temp)
+		cleanup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, photo) {
+			t.Fatalf("bytes %q from %s", got, shape)
+		}
+		if _, err := os.Stat(temp); !os.IsNotExist(err) {
+			t.Fatalf("temp file remains after cleanup: %v", err)
+		}
+	}
+
+	var sneaky sendAttachment
+	if err := json.Unmarshal([]byte(`{"filename":"../../photo.jpg","mime":"image/jpeg","data":"`+encoded+`"}`), &sneaky); err != nil {
+		t.Fatal(err)
+	}
+	args, cleanup, err := sendEmailArgs(sendEmailInput{
+		To:          []string{"a@example.com"},
+		Body:        "hi",
+		Attachments: []sendAttachment{sneaky},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	for _, arg := range args {
+		path := strings.TrimPrefix(arg, "--attach=")
+		if path == arg {
+			continue
+		}
+		if filepath.Base(path) != "photo.jpg" || strings.Contains(path, "..") {
+			t.Fatalf("escaped temp path: %s", path)
+		}
+		if !strings.Contains(path, "mcpager-attach-") {
+			t.Fatalf("temp path: %s", path)
+		}
+	}
+}
+
+func TestSendAttachmentSchema(t *testing.T) {
+	schema := sendEmailSchema()
+	resolved, err := schema.Resolve(&jsonschema.ResolveOptions{ValidateDefaults: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte("photo-bytes"))
+	for _, raw := range []string{
+		`{"to":["a@example.com"],"body":"hi","attachments":[{"filename":"photo.jpg","mime":"image/jpeg","data":"` + encoded + `","id":"3","size":4,"path":null}]}`,
+		`{"to":["a@example.com"],"body":"hi","attachments":[{"type":"image","mimeType":"image/jpeg","data":"` + encoded + `","name":"photo.jpg"}]}`,
+		`{"to":["a@example.com"],"body":"hi","attachments":[{"type":"resource","resource":{"uri":"photo.jpg","mimeType":"image/jpeg","blob":"` + encoded + `"}}]}`,
+		`{"to":["a@example.com"],"body":"hi","attachments":["/tmp/already-there"]}`,
+		`{"to":["a@example.com"],"body":"hi","attachments":[{"path":"/tmp/already-there"}]}`,
+	} {
+		var value any
+		if err := json.Unmarshal([]byte(raw), &value); err != nil {
+			t.Fatal(err)
+		}
+		if err := resolved.Validate(&value); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+	}
+}
+
+func sendArgs(t *testing.T, in sendEmailInput) []string {
+	t.Helper()
+	args, cleanup, err := sendEmailArgs(in)
+	t.Cleanup(cleanup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return args
+}
+
+func rejectedSend(in sendEmailInput) error {
+	_, cleanup, err := sendEmailArgs(in)
+	cleanup()
+	return err
 }
 
 func schemaProperties(t *testing.T, tool *mcp.Tool) map[string]any {

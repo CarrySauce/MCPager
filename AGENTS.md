@@ -101,7 +101,7 @@ The vocabulary in that text is email, folder, event, contact, and account. Each 
 | `list_emails` | `himalaya envelope list` |
 | `read_email` | `himalaya message read`. With `attachments` set, also `himalaya attachment list` and `himalaya attachment download --stdout` for each part. The added objects are `{id, mime, filename, size, data}`, and `data` is base64. No file is written. |
 | `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send`. Optional `attachments` are paths of files the server can read, repeated as `--attach`; the file name is the attachment name. The CLI takes no inline bytes. With `replyTo`, the same flags go to `himalaya message reply --send`, which sets `In-Reply-To` and `References` from that Inbox email. Omit `replyTo` for a new email. The subject is the caller's. |
+| `send_email` | `himalaya message compose --send`. An attachment object is `filename`, `mime`, and base64 `data`, the same fields `read_email` returns. `mimeType` with `data` or `blob` is the SDK image or embedded-resource form. Bytes are written to a temp file, passed as `--attach`, and deleted. A string or `path` is only for a file already on the server. With `replyTo`, the same flags go to `himalaya message reply --send`, which sets `In-Reply-To` and `References` from that Inbox email. Omit `replyTo` for a new email. The subject is the caller's. |
 | `delete_email` | `himalaya message delete` |
 | `move_email` | `himalaya message move` (`--from` is the source folder, `--to` the destination) |
 | `list_calendars` | `calendula calendar list` |
