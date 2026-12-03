@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Names are the embedded CLIs, in a stable order.
@@ -16,11 +18,17 @@ import (
 var Names = []string{"himalaya", "calendula", "cardamum", "ortie"}
 
 // Runner executes the embedded CLIs. ConfigPaths are repeated -c flags.
+// Mail and calendar commands reuse one supervised process per account.
+// timeout, when set, replaces commandTimeout. Tests use a short deadline.
 type Runner struct {
 	dir         string
 	bins        map[string]string
 	configPaths map[string][]string
 	versions    map[string]string
+	timeout     time.Duration
+	sessMu      sync.Mutex
+	sess        map[string]*proc
+	mail        mailCache
 }
 
 // Materialize copies the embedded binaries into a private directory.
@@ -38,6 +46,8 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 		bins:        make(map[string]string, len(Names)),
 		configPaths: configPaths,
 		versions:    versions,
+		sess:        map[string]*proc{},
+		mail:        mailCache{entries: map[string]cached{}},
 	}
 	for _, name := range Names {
 		body, err := Binaries.ReadFile("bin/" + name)
@@ -55,9 +65,13 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 	return r, nil
 }
 
-// Cleanup removes the extracted binaries.
+// Cleanup stops supervised sessions and removes the extracted binaries.
 func (r *Runner) Cleanup() {
-	if r != nil && r.dir != "" {
+	if r == nil {
+		return
+	}
+	r.stopSessions()
+	if r.dir != "" {
 		_ = os.RemoveAll(r.dir)
 	}
 }

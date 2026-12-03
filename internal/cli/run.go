@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
 
-// commandTimeout bounds one CLI invocation. The caller's context can be shorter.
-const commandTimeout = 3 * time.Minute
+// commandTimeout is the kill deadline for one CLI command. A call still
+// running then is killed and not retried. The caller's context can be shorter.
+const commandTimeout = 120 * time.Second
 
 // RunJSON runs one CLI with --json and this runner's -c paths.
 // args are the command after the global flags, for example
@@ -23,7 +25,7 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	if name == "ortie" {
 		return nil, fmt.Errorf("ortie is not a tool")
 	}
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.limit())
 	defer cancel()
 
 	argv := make([]string, 0, 2+len(args))
@@ -42,6 +44,12 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, timeoutError(name)
+		}
+		return nil, ctx.Err()
+	}
 	raw := bytes.TrimSpace(stdout.Bytes())
 	if runErr != nil {
 		return nil, fmt.Errorf("%s: %s", name, cliFailure(raw, stderr.Bytes(), runErr))
@@ -74,4 +82,15 @@ func cliFailure(stdout, stderr []byte, runErr error) string {
 		return msg
 	}
 	return runErr.Error()
+}
+
+func (r *Runner) limit() time.Duration {
+	if r != nil && r.timeout > 0 {
+		return r.timeout
+	}
+	return commandTimeout
+}
+
+func timeoutError(name string) error {
+	return fmt.Errorf("%s: timed out: %w", name, context.DeadlineExceeded)
 }

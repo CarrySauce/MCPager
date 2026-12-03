@@ -35,6 +35,8 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 
 `list_accounts` keeps a name that appears in only one file. The other domains are null.
 
+Mail and calendar commands for one account share a supervised session. A command is sent only when that process is still running, the previous command has finished, and the last command did not drop the client. Otherwise that process is killed and a new one starts. Folder lists are cached for 10 minutes. Message lists, searches, and reads that do not mark the message seen are cached for 60 seconds, by account, folder, and page, and a search also by its query and sort. Errors and attachment bytes are not cached. A folder change drops that account's folder cache. A flag change, move, delete, or send drops that account's list and search cache, and a write drops the cached read of the message it touches. A command still running after 120 seconds is killed and is not retried. Contacts commands start a new process each time and stop at the same limit.
+
 ## Build
 
 Requires Go 1.25 or newer, Python 3, and network access to GitHub to download the pinned CLI archives.
