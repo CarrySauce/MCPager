@@ -91,7 +91,7 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 		Name:        "delete_email",
 		Description: "Delete one email by the id from list_emails.",
 		Annotations: destructive(),
-	}, func(ctx context.Context, in readEmailInput) (any, error) {
+	}, func(ctx context.Context, in emailIDInput) (any, error) {
 		args, err := deleteEmailArgs(in)
 		if err != nil {
 			return nil, err
@@ -127,11 +127,23 @@ type listEmailsInput struct {
 	HasAttachment *bool  `json:"hasAttachment,omitempty" jsonschema:"When true, report which emails have an attachment."`
 }
 
+// emailIDInput identifies one email. delete_email uses this, not readEmailInput,
+// so its schema does not advertise attachments.
+type emailIDInput struct {
+	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
+	MessageID string `json:"messageId" jsonschema:"Email id returned by list_emails."`
+}
+
 type readEmailInput struct {
 	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
 	Folder      string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
 	MessageID   string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 	Attachments bool   `json:"attachments,omitempty" jsonschema:"When true, also return attachments with filename and base64 data."`
+}
+
+func (in readEmailInput) idInput() emailIDInput {
+	return emailIDInput{Account: in.Account, Folder: in.Folder, MessageID: in.MessageID}
 }
 
 type searchEmailsInput struct {
@@ -247,7 +259,7 @@ func readAttachments(ctx context.Context, runner *cli.Runner, in readEmailInput)
 }
 
 func readEmailArgs(in readEmailInput) ([]string, error) {
-	return emailIDArgs(in, "read")
+	return emailIDArgs(in.idInput(), "read")
 }
 
 func attachmentListArgs(in readEmailInput) ([]string, error) {
@@ -288,11 +300,11 @@ func attachmentDownloadArgs(in readEmailInput, partID string) ([]string, error) 
 	return append(args, partID), nil
 }
 
-func deleteEmailArgs(in readEmailInput) ([]string, error) {
+func deleteEmailArgs(in emailIDInput) ([]string, error) {
 	return emailIDArgs(in, "delete")
 }
 
-func emailIDArgs(in readEmailInput, command string) ([]string, error) {
+func emailIDArgs(in emailIDInput, command string) ([]string, error) {
 	args, err := withAccount(in.Account, "message", command)
 	if err != nil {
 		return nil, err

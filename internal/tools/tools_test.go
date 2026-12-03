@@ -518,6 +518,11 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 				t.Errorf("read_email attachments = %#v", props["attachments"])
 			}
 		}
+		if tool.Name == "delete_email" {
+			if _, ok := props["attachments"]; ok {
+				t.Errorf("delete_email schema advertises attachments: %#v", props["attachments"])
+			}
+		}
 		if tool.Name == "read_email" || tool.Name == "delete_email" || tool.Name == "move_email" {
 			id, _ := props["messageId"].(map[string]any)
 			if id["description"] != "Email id returned by list_emails." {
@@ -568,7 +573,7 @@ func TestMailAndEventArgv(t *testing.T) {
 	mustArgs(t, got, err, "-a", "work", "envelope", "search", "--mailbox=INBOX", "--page=2", "--page-size=10", "--", "from:ada subject:hi")
 	got, err = readEmailArgs(readEmailInput{Account: "work", Folder: "INBOX", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "read", "--mailbox=INBOX", "--", "42")
-	got, err = deleteEmailArgs(readEmailInput{Account: "work", Folder: "INBOX", MessageID: "42"})
+	got, err = deleteEmailArgs(emailIDInput{Account: "work", Folder: "INBOX", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
 	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
@@ -737,88 +742,6 @@ message.send.save-copy = false
 		t.Fatalf("content: %q", decoded)
 	}
 
-	fetched := []byte("hello attachment")
-	var sawAuth bool
-	fileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "" {
-			sawAuth = true
-			http.Error(w, "bearer leaked", http.StatusForbidden)
-			return
-		}
-		switch r.URL.Path {
-		case "/note.txt":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write(fetched)
-		case "/local":
-			http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
-		case "/hop":
-			http.Redirect(w, r, "/note.txt", http.StatusFound)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(fileServer.Close)
-
-	hopped, hopCleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
-		To:   []string{"ada@example.com"},
-		Body: "hi",
-		Attachments: []sendAttachment{{
-			URL: fileServer.URL + "/hop",
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sawAuth {
-		hopCleanup()
-		t.Fatal("download sent Authorization")
-	}
-	for _, arg := range hopped {
-		path, ok := strings.CutPrefix(arg, "--attach=")
-		if !ok {
-			continue
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			hopCleanup()
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, fetched) {
-			hopCleanup()
-			t.Fatalf("redirect body: %q", got)
-		}
-	}
-	hopCleanup()
-
-	args, cleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
-		Account: "work",
-		To:      []string{"ada@example.com"},
-		Subject: "Note with a file",
-		Body:    "Sent body",
-		NoSave:  true,
-		Attachments: []sendAttachment{{
-			URL: fileServer.URL + "/note.txt",
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	if sawAuth {
-		t.Fatal("download sent Authorization")
-	}
-	// --send is stripped, so this prints the message and does not send it.
-	raw := printUnsent(t, ctx, runner, himalaya, args)
-	if !strings.Contains(raw, "Content-Disposition: attachment") || !strings.Contains(raw, "note.txt") {
-		t.Fatalf("attachment missing:\n%s", raw)
-	}
-	if !strings.Contains(raw, base64.StdEncoding.EncodeToString(fetched)) {
-		t.Fatalf("attachment bytes missing:\n%s", raw)
-	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{URL: fileServer.URL + "/local"}}}) == nil {
-		t.Fatal("redirect to a local file was accepted")
-	}
-
 	photo := []byte("photo-bytes")
 	byteArgs, byteCleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
 		Account: "work",
@@ -853,6 +776,96 @@ message.send.save-copy = false
 	byteCleanup()
 	if _, err := os.Stat(temp); !os.IsNotExist(err) {
 		t.Fatalf("temp attachment remains: %v", err)
+	}
+}
+
+func TestAttachmentURLBlocked(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		http.Error(w, "should not be fetched", http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	blocked := []string{
+		srv.URL + "/note.txt",
+		"http://127.0.0.1/x",
+		"http://10.1.2.3/x",
+		"http://192.168.1.9/x",
+		"http://172.16.0.1/x",
+		"http://169.254.169.254/latest/meta-data",
+		"http://[::1]/x",
+		"http://localhost/x",
+		"http://0.0.0.0/x",
+		"https://[fd00::1]/x",
+		"file:///etc/passwd",
+	}
+	for _, raw := range blocked {
+		if _, _, err := downloadAttachment(context.Background(), raw); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	if called {
+		t.Fatal("loopback url was fetched")
+	}
+	if err := attachmentHostAllowed(context.Background(), "169.254.169.254"); err == nil {
+		t.Fatal("metadata address was allowed")
+	}
+}
+
+func TestAttachmentNames(t *testing.T) {
+	if urlBase("https://example.com/") != "" || urlBase("https://example.com") != "" {
+		t.Fatalf("slash url base: %q %q", urlBase("https://example.com/"), urlBase("https://example.com"))
+	}
+	name, err := attachmentName("/", "")
+	if err != nil || name != "attachment" {
+		t.Fatalf("slash name: %q %v", name, err)
+	}
+	name, err = attachmentName(urlBase("https://example.com/"), "image/jpeg")
+	if err != nil || name != "attachment.jpg" {
+		t.Fatalf("slash jpeg name: %q %v", name, err)
+	}
+
+	files := []sendAttachment{
+		{Filename: "note.txt", MIME: "text/plain", Data: base64.StdEncoding.EncodeToString([]byte("one"))},
+		{Filename: "note.txt", MIME: "text/plain", Data: base64.StdEncoding.EncodeToString([]byte("two"))},
+		{Filename: "note-2.txt", MIME: "text/plain", Data: base64.StdEncoding.EncodeToString([]byte("three"))},
+	}
+	args, cleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
+		To:          []string{"a@example.com"},
+		Body:        "hi",
+		Attachments: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	got := map[string]string{}
+	for _, arg := range args {
+		path, ok := strings.CutPrefix(arg, "--attach=")
+		if !ok {
+			continue
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[filepath.Base(path)] = string(body)
+	}
+	if len(got) != 3 || got["note.txt"] != "one" || got["note-2.txt"] != "two" {
+		t.Fatalf("names collided: %#v", got)
+	}
+	kept := false
+	for name, body := range got {
+		if body != "three" {
+			continue
+		}
+		if name == "note.txt" || name == "note-2.txt" {
+			t.Fatalf("third file overwrote %s", name)
+		}
+		kept = true
+	}
+	if !kept {
+		t.Fatalf("third file missing: %#v", got)
 	}
 }
 
