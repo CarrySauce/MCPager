@@ -365,9 +365,11 @@ func downloadAttachment(ctx context.Context, raw string) ([]byte, string, error)
 	return body, mediaType, nil
 }
 
-// attachmentHostAllowed refuses loopback, private, link-local, multicast,
-// and unspecified addresses, including cloud metadata at 169.254.169.254.
-// Every resolved address must be public, so one private answer blocks the name.
+// attachmentHostAllowed refuses addresses that are not globally routable.
+// That includes loopback, RFC 1918, link-local (including 169.254.169.254),
+// multicast, the unspecified address, the rest of 0.0.0.0/8, and RFC 6598
+// shared space 100.64.0.0/10. Every resolved address must pass, so one
+// non-public answer blocks the name. The check runs before a download.
 func attachmentHostAllowed(ctx context.Context, host string) error {
 	ips, err := lookupAttachmentIPs(ctx, host)
 	if err != nil {
@@ -405,6 +407,19 @@ func lookupAttachmentIPs(ctx context.Context, host string) ([]net.IP, error) {
 func publicAttachmentIP(ip net.IP) bool {
 	if ip == nil {
 		return false
+	}
+	// To4 covers IPv4 and IPv4-mapped IPv6. IsPrivate is RFC 1918 only, and
+	// IsUnspecified is only 0.0.0.0, so these two ranges are checked here.
+	if ip4 := ip.To4(); ip4 != nil {
+		// 0.0.0.0/8, "this network" (RFC 1122).
+		if ip4[0] == 0 {
+			return false
+		}
+		// 100.64.0.0/10, shared address space (RFC 6598), including
+		// 100.100.100.200.
+		if ip4[0] == 100 && ip4[1]&0xc0 == 64 {
+			return false
+		}
 	}
 	return !ip.IsLoopback() &&
 		!ip.IsPrivate() &&

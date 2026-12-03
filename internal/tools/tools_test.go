@@ -812,6 +812,41 @@ func TestAttachmentURLBlocked(t *testing.T) {
 	}
 }
 
+func TestSharedAndThisNetworkAreNotPublic(t *testing.T) {
+	// Go's IsPrivate is RFC 1918 only, and IsUnspecified is only 0.0.0.0 and ::.
+	// These addresses must still be refused before a download starts.
+	blocked := []string{
+		"100.64.0.1",
+		"100.127.255.254",
+		"100.100.100.200",
+		"0.0.0.1",
+		"0.255.255.255",
+		"::ffff:100.64.0.1",
+		"::ffff:0.1.2.3",
+	}
+	for _, raw := range blocked {
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			t.Fatalf("parse %s", raw)
+		}
+		if publicAttachmentIP(ip) {
+			t.Errorf("%s treated as public", raw)
+		}
+		rawURL := "http://" + raw + "/"
+		if strings.Contains(raw, ":") {
+			rawURL = "http://[" + raw + "]/"
+		}
+		if _, _, err := downloadAttachment(context.Background(), rawURL); err == nil || !strings.Contains(err.Error(), "not public") {
+			t.Errorf("download %s: %v", rawURL, err)
+		}
+	}
+	for _, raw := range []string{"100.63.255.255", "100.128.0.1", "1.1.1.1", "8.8.8.8"} {
+		if !publicAttachmentIP(net.ParseIP(raw)) {
+			t.Errorf("%s was rejected", raw)
+		}
+	}
+}
+
 func TestAttachmentNames(t *testing.T) {
 	if urlBase("https://example.com/") != "" || urlBase("https://example.com") != "" {
 		t.Fatalf("slash url base: %q %q", urlBase("https://example.com/"), urlBase("https://example.com"))
