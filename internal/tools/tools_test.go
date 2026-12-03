@@ -458,6 +458,19 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 	if !strings.Contains(Instructions, "Call list_accounts first") || !strings.Contains(Instructions, "descriptions") {
 		t.Fatalf("instructions do not name descriptions: %s", Instructions)
 	}
+	if strings.Contains(Instructions, "omit account") {
+		t.Fatalf("instructions still tell the client to omit account: %s", Instructions)
+	}
+	for _, part := range []string{
+		"Always pass account",
+		"Work mail means work-pinely",
+		"personal is only for private mail",
+		"work-marketmaking is the rare Russian work account",
+	} {
+		if !strings.Contains(Instructions, part) {
+			t.Errorf("instructions missing %q: %s", part, Instructions)
+		}
+	}
 
 	listed, err := clientSession.ListTools(ctx, nil)
 	if err != nil {
@@ -500,6 +513,12 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 		}
 		if tool.Name == "list_accounts" && !strings.Contains(tool.Description, "description") {
 			t.Errorf("list_accounts description = %s", tool.Description)
+		}
+		if account, ok := props["account"].(map[string]any); ok {
+			text := fmt.Sprint(account["description"])
+			if strings.Contains(text, "Omit for the default") {
+				t.Errorf("%s account description = %s", tool.Name, text)
+			}
 		}
 		if tool.Name == "send_email" {
 			replyTo, ok := props["replyTo"].(map[string]any)

@@ -90,9 +90,9 @@ make build
 
 ## Tools
 
-Register new tools through `internal/cli.Runner.RunJSON`. Pass `--json`. Pass `-a <name>` when the call names one account. The runner prepends the repeated `-c` paths.
+Register a one-shot tool through `internal/cli.Runner.RunJSON`. Mail and calendar commands go through the supervised session below. Pass `--json`. Pass `-a <name>` when the call names one account. The runner prepends the repeated `-c` paths.
 
-Descriptions, field descriptions, and the server Instructions string are what the model sees. Later tools must not put CLI names back into descriptions, and must not put flag spellings there either. Keep the command mapping in this table and in the code comments. A tool that writes is named in Instructions and gets a destructive hint. Reads and searches stay read-only.
+Descriptions, field descriptions, and the server Instructions string are what the model sees. Later tools must not put CLI names back into descriptions, and must not put flag spellings there either. Keep the command mapping in this table and in the code comments. A tool that writes is named in Instructions and gets a destructive hint. Reads and searches stay read-only. Instructions tell the client to always pass account: work mail means work-pinely, personal is only private mail, and work-marketmaking is the rare Russian work account.
 
 The vocabulary in that text is email, folder, event, contact, and account. Each description is one sentence. The mail CLI still says mailbox; the tool argument is folder, and it maps to the same flag. An address book is two words (`list_address_books`).
 
@@ -118,6 +118,8 @@ The vocabulary in that text is email, folder, event, contact, and account. Each 
 | `update_contact` | `cardamum card update` |
 
 `calendula event search` is a real command. Only a pimdir backend serves it. Do not add `calendula event agenda`; it prints a calendar grid. Do not add contact create or delete.
+
+Mail and calendar commands for one account use a supervised `repl --json` process. A command is written only when that process is running, idle, and the previous command did not drop the client. A dead process, a dropped client, or a command still in progress is killed first and a new process is started. Folder lists are cached for 10 minutes. Message lists, searches, and reads that do not mark the message seen are cached for 60 seconds, by account, folder, and page, and a search also by its query and sort. A result with an error or a non-empty errors list is not stored, and attachment bytes are not stored. A folder create, rename, or delete drops that account's folder cache. A flag change, move, delete, or send drops that account's list and search cache, and a write drops the read cache for the message it touches. A command still running at 120 seconds is killed, the process is discarded, and that call is not retried. Contacts commands are one-shot with the same 120 second kill.
 
 Do not proxy `himalaya mcp`, `calendula mcp`, `cardamum mcp`, or `ortie mcp`. Do not add an ortie tool. `ortie token show` prints an access token and must never be a tool result.
 

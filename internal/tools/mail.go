@@ -114,11 +114,11 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 }
 
 type accountInput struct {
-	Account string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 }
 
 type listEmailsInput struct {
-	Account       string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account       string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	Folder        string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
 	Page          *int   `json:"page,omitempty" jsonschema:"Page number starting at 1. The first page is the most recent email."`
 	PageSize      *int   `json:"pageSize,omitempty" jsonschema:"Maximum emails on the page."`
@@ -130,13 +130,13 @@ type listEmailsInput struct {
 // emailIDInput identifies one email. delete_email uses this, not readEmailInput,
 // so its schema does not advertise attachments.
 type emailIDInput struct {
-	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account   string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
 	MessageID string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 }
 
 type readEmailInput struct {
-	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account     string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	Folder      string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
 	MessageID   string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 	Attachments bool   `json:"attachments,omitempty" jsonschema:"When true, also return attachments with filename and base64 data."`
@@ -147,7 +147,7 @@ func (in readEmailInput) idInput() emailIDInput {
 }
 
 type searchEmailsInput struct {
-	Account   string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account   string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	Folder    string `json:"folder,omitempty" jsonschema:"Folder name. Omit for Inbox."`
 	Query     string `json:"query" jsonschema:"One query string the mail command already accepts: words and phrases, plus from, to, subject, body, and date terms such as from:ada or date:2026-11, combined with and, or, and not."`
 	Page      *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
@@ -156,14 +156,14 @@ type searchEmailsInput struct {
 }
 
 type moveEmailInput struct {
-	Account     string `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account     string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	Folder      string `json:"folder,omitempty" jsonschema:"Folder the email is in. Omit for Inbox."`
 	Destination string `json:"destination" jsonschema:"Folder to move the email into."`
 	MessageID   string `json:"messageId" jsonschema:"Email id returned by list_emails."`
 }
 
 type sendEmailInput struct {
-	Account     string           `json:"account,omitempty" jsonschema:"Account name. Omit for the default."`
+	Account     string           `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
 	From        string           `json:"from,omitempty" jsonschema:"Sender address. Omit for the account address."`
 	To          []string         `json:"to" jsonschema:"Recipient addresses."`
 	Cc          []string         `json:"cc,omitempty" jsonschema:"Carbon-copy addresses."`
