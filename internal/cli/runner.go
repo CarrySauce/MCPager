@@ -26,9 +26,12 @@ type Runner struct {
 	configPaths map[string][]string
 	versions    map[string]string
 	timeout     time.Duration
-	sessMu      sync.Mutex
-	sess        map[string]*proc
-	mail        mailCache
+	// afterWait runs after a one-shot process returns, before the result
+	// is read. Tests cancel the context in that window.
+	afterWait func()
+	sessMu    sync.Mutex
+	sess      map[string]*proc
+	mail      mailCache
 }
 
 // Materialize copies the embedded binaries into a private directory.

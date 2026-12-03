@@ -44,16 +44,30 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
+	if r.afterWait != nil {
+		r.afterWait()
+	}
+	return commandOutput(ctx, name, runErr, stdout.Bytes(), stderr.Bytes())
+}
+
+// commandOutput returns a one-shot result. A process that already exited 0
+// keeps its stdout: a context that ends in the same moment must not turn
+// a finished write into a timeout, or a retry would send it again.
+func commandOutput(ctx context.Context, name string, runErr error, stdout, stderr []byte) (map[string]any, error) {
+	if runErr == nil {
+		return parseObject(name, stdout)
+	}
 	if ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, timeoutError(name)
 		}
 		return nil, ctx.Err()
 	}
-	raw := bytes.TrimSpace(stdout.Bytes())
-	if runErr != nil {
-		return nil, fmt.Errorf("%s: %s", name, cliFailure(raw, stderr.Bytes(), runErr))
-	}
+	return nil, fmt.Errorf("%s: %s", name, cliFailure(bytes.TrimSpace(stdout), stderr, runErr))
+}
+
+func parseObject(name string, stdout []byte) (map[string]any, error) {
+	raw := bytes.TrimSpace(stdout)
 	if len(raw) == 0 {
 		return map[string]any{}, nil
 	}
@@ -61,7 +75,14 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
+	if obj == nil {
+		return map[string]any{}, nil
+	}
 	return obj, nil
+}
+
+func commandKilled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func cliFailure(stdout, stderr []byte, runErr error) string {

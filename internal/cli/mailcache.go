@@ -22,6 +22,9 @@ const (
 type mailCache struct {
 	mu      sync.Mutex
 	entries map[string]cached
+	// gen advances whenever an account's cached mail is dropped.
+	// A fetch stores only if the generation is still the one it saw start.
+	gen map[string]uint64
 }
 
 type cached struct {
@@ -52,13 +55,33 @@ func (r *Runner) lookupMail(account string, line []string) (map[string]any, bool
 	return cloneMap(entry.val), true
 }
 
-func (r *Runner) rememberMail(account string, line []string, obj map[string]any) {
+func (r *Runner) mailGen(account string) uint64 {
+	r.mail.mu.Lock()
+	defer r.mail.mu.Unlock()
+	r.mail.init()
+	return r.mail.gen[account]
+}
+
+// dropIfWrite drops cached mail for a write whose reply was killed or
+// canceled. The server may already have committed it.
+func (r *Runner) dropIfWrite(account string, line []string) {
+	_, eff, _ := classify(account, line)
+	if !eff.changes() {
+		return
+	}
+	r.mail.mu.Lock()
+	defer r.mail.mu.Unlock()
+	r.mail.init()
+	r.mail.apply(account, eff)
+}
+
+func (r *Runner) rememberMail(account string, line []string, obj map[string]any, seen uint64) {
 	kind, eff, key := classify(account, line)
 	r.mail.mu.Lock()
 	defer r.mail.mu.Unlock()
 	r.mail.init()
 	r.mail.apply(account, eff)
-	if kind == kindNone || itemErrors(obj) {
+	if kind == kindNone || itemErrors(obj) || r.mail.gen[account] != seen {
 		return
 	}
 	ttl := mailCacheTTL
@@ -72,9 +95,20 @@ func (m *mailCache) init() {
 	if m.entries == nil {
 		m.entries = map[string]cached{}
 	}
+	if m.gen == nil {
+		m.gen = map[string]uint64{}
+	}
+}
+
+func (e effect) changes() bool {
+	return e.folders || e.lists || e.allReads || len(e.readIDs) > 0
 }
 
 func (m *mailCache) apply(account string, eff effect) {
+	if !eff.changes() {
+		return
+	}
+	m.gen[account]++
 	if eff.folders {
 		delete(m.entries, folderKey(account))
 	}

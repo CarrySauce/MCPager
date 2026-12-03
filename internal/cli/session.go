@@ -43,41 +43,56 @@ func (r *Runner) RunKept(ctx context.Context, name string, args []string) (map[s
 	if lineHasBreak(line) {
 		return r.RunJSON(ctx, name, args...)
 	}
-	return r.runKept(ctx, name, account, line)
+	p := r.session(name, account)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return r.execKept(ctx, p, name, account, line)
 }
 
 // RunHimalaya runs one mail command on the account's supervised repl and
 // applies the in-memory mail cache. Calendar commands use RunKept. Contacts
 // and account lists use RunJSON.
+//
+// The account lock covers the command and the cache update, including a
+// one-shot command whose argument contains a newline. A list that started
+// before a write cannot be stored after that write drops the cache. A write
+// that is killed or canceled drops the cache too: the server may already
+// have committed it.
 func (r *Runner) RunHimalaya(ctx context.Context, args []string) (map[string]any, error) {
 	account, line := splitAccount(args)
-	if lineHasBreak(line) {
-		obj, err := r.RunJSON(ctx, "himalaya", args...)
-		if err != nil {
-			return nil, err
-		}
-		r.rememberMail(account, line, obj)
-		return obj, nil
-	}
 	if obj, ok := r.lookupMail(account, line); ok {
 		return obj, nil
 	}
-	obj, err := r.runKept(ctx, "himalaya", account, line)
+	p := r.session("himalaya", account)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if obj, ok := r.lookupMail(account, line); ok {
+		return obj, nil
+	}
+	seen := r.mailGen(account)
+	var (
+		obj map[string]any
+		err error
+	)
+	if lineHasBreak(line) {
+		obj, err = r.RunJSON(ctx, "himalaya", args...)
+	} else {
+		obj, err = r.execKept(ctx, p, "himalaya", account, line)
+	}
 	if err != nil {
+		if commandKilled(err) {
+			r.dropIfWrite(account, line)
+		}
 		return nil, err
 	}
-	r.rememberMail(account, line, obj)
+	r.rememberMail(account, line, obj, seen)
 	return obj, nil
 }
 
-func (r *Runner) runKept(ctx context.Context, name, account string, line []string) (map[string]any, error) {
+func (r *Runner) execKept(ctx context.Context, p *proc, name, account string, line []string) (map[string]any, error) {
 	if name == "ortie" {
 		return nil, fmt.Errorf("ortie is not a tool")
 	}
-	p := r.session(name, account)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if p.unusable() {
 		p.discard()
 		if err := p.start(r, name, account); err != nil {

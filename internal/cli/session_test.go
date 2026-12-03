@@ -354,6 +354,115 @@ func TestSupervisedSessions(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("killed write drops cached mail", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		r.timeout = 200 * time.Millisecond
+		ctx := context.Background()
+		list := []string{"-a", "work", "envelope", "list", "--mailbox=INBOX"}
+		if _, err := r.RunHimalaya(ctx, list); err != nil {
+			t.Fatal(err)
+		}
+		_, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "delete", "--mailbox=INBOX", "--", "HANG"})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v", err)
+		}
+		if _, err := r.RunHimalaya(ctx, list); err != nil {
+			t.Fatal(err)
+		}
+		if got := countSub(readLines(t, paths.lines), "envelope"); got != 2 {
+			t.Fatalf("list commands = %d, want the killed delete to drop the cache", got)
+		}
+	})
+
+	t.Run("canceled write drops cached mail", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		r.timeout = 3 * time.Second
+		ctx := context.Background()
+		list := []string{"-a", "work", "envelope", "list", "--mailbox=INBOX"}
+		if _, err := r.RunHimalaya(ctx, list); err != nil {
+			t.Fatal(err)
+		}
+		delCtx, cancel := context.WithCancel(ctx)
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := r.RunHimalaya(delCtx, []string{"-a", "work", "message", "delete", "--mailbox=INBOX", "--", "id\nHANG"})
+			errCh <- err
+		}()
+		waitForPIDs(t, paths.pids, 2)
+		cancel()
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("canceled write did not return")
+		}
+		if _, err := r.RunHimalaya(ctx, list); err != nil {
+			t.Fatal(err)
+		}
+		if got := countSub(readLines(t, paths.lines), "envelope"); got != 2 {
+			t.Fatalf("list commands = %d, want the canceled delete to drop the cache", got)
+		}
+	})
+
+	t.Run("finished one-shot is not a timeout", func(t *testing.T) {
+		r, _ := newFakeRunner(t, script)
+		ctx, cancel := context.WithCancel(context.Background())
+		r.afterWait = cancel
+		obj, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "compose", "--send", "--body=hello\nthere"})
+		if err != nil {
+			t.Fatalf("finished send returned %v", err)
+		}
+		if obj["ok"] != true {
+			t.Fatalf("result = %#v", obj)
+		}
+	})
+
+	t.Run("list started before a send is not cached after it", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		list := []string{"-a", "work", "envelope", "list", "--", "SLOW"}
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := r.RunHimalaya(ctx, list)
+			errCh <- err
+		}()
+		waitFor(t, paths.lines, "SLOW")
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "compose", "--send", "--body=hello\nthere"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-errCh; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.RunHimalaya(ctx, list); err != nil {
+			t.Fatal(err)
+		}
+		if got := countSub(readLines(t, paths.lines), "SLOW"); got != 2 {
+			t.Fatalf("slow lists = %d, want the pre-send page dropped", got)
+		}
+	})
+}
+
+func TestCommandOutputKeepsExitZero(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	obj, err := commandOutput(ctx, "himalaya", nil, []byte(`{"sent":true}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj["sent"] != true {
+		t.Fatalf("result = %#v", obj)
+	}
+
+	dead, stop := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer stop()
+	time.Sleep(time.Millisecond)
+	_, err = commandOutput(dead, "himalaya", errors.New("signal: killed"), []byte(`{"sent":true}`), nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("killed process = %v", err)
+	}
 }
 
 type fakePaths struct {
@@ -464,6 +573,28 @@ func readPIDs(t *testing.T, path string) []int {
 func pidAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil
+}
+
+func countSub(lines []string, sub string) int {
+	n := 0
+	for _, line := range lines {
+		if strings.Contains(line, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+func waitForPIDs(t *testing.T, path string, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(readPIDs(t, path)) >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d processes, have %v", n, readPIDs(t, path))
 }
 
 func waitFor(t *testing.T, path, sub string) {
