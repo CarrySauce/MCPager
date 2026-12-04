@@ -15,6 +15,8 @@ const Instructions = "This server is the user's email, calendars, and contacts. 
 	"Email lives in a folder, an event lives on a calendar, and a person is a contact. " +
 	"Call list_accounts first and choose the account from those descriptions. " +
 	"Always pass account. Work mail means work-pinely. personal is only for private mail. work-marketmaking is the rare Russian work account. " +
+	"search_emails is slow, often a minute on Gmail. For recent mail, mail from the last hour, or \"what is in the inbox\", use list_emails on that folder with a short page. Use search_emails only when the user gives text, a sender, or something a plain list cannot answer. " +
+	"Do not call search_emails and list_emails for the same folder in one turn. " +
 	"send_email, delete_email, move_email, create_event, update_event, delete_event, and update_contact write; every other tool only reads. " +
 	"There is no tool that updates an email. " +
 	"Set send_email replyTo to the id from read_email to thread the sent email; omit replyTo to send a new email."
