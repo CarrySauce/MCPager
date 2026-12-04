@@ -466,6 +466,9 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 		"Work mail means work-pinely",
 		"personal is only for private mail",
 		"work-marketmaking is the rare Russian work account",
+		"search_emails is slow, often a minute on Gmail",
+		"use list_emails on that folder with a short page",
+		"Do not call search_emails and list_emails for the same folder in one turn",
 	} {
 		if !strings.Contains(Instructions, part) {
 			t.Errorf("instructions missing %q: %s", part, Instructions)
