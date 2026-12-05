@@ -189,16 +189,27 @@ func domainOf(name string) string {
 	return name
 }
 
+// notSentError marks an error for a command that was never written.
+// runSession uses it to tell a retry that sent nothing from one that did.
+type notSentError struct{ error }
+
+func (e notSentError) Unwrap() error { return e.error }
+
+func notSent(err error) bool {
+	var ns notSentError
+	return errors.As(err, &ns)
+}
+
 // waitError is a call whose context ended before its command was written.
 func waitError(ctx context.Context, name string, limit time.Duration, err error) error {
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: timed out after %s before the command was sent, waiting for other commands on this account or for a session to start; nothing was sent, so it is safe to retry: %w",
+		err = fmt.Errorf("%s: timed out after %s before the command was sent, waiting for other commands on this account or for a session to start; nothing was sent, so it is safe to retry: %w",
 			domainOf(name), limit, context.DeadlineExceeded)
 	}
-	return err
+	return notSentError{err}
 }
 
 // killedError is a call whose command was sent and then killed.

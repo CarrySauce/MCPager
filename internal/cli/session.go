@@ -120,7 +120,9 @@ func (r *Runner) RunHimalaya(ctx context.Context, args []string) (map[string]any
 		})
 	}
 	if err != nil {
-		if commandKilled(err) {
+		// A write killed after it was sent may have been committed; one
+		// that was never written changed nothing.
+		if commandKilled(err) && !notSent(err) {
 			r.dropIfWrite(account, line)
 		}
 		return nil, err
@@ -211,7 +213,14 @@ func (r *Runner) runSession(ctx context.Context, name, account string, line []st
 	obj, retry, err := r.execKept(ctx, pl, p, name, account, line, limit, read)
 	if retry && read && ctx.Err() == nil {
 		st.addRetry()
+		first := err
 		obj, _, err = r.execKept(ctx, pl, p, name, account, line, limit, read)
+		// A retry that ended before it was written, waiting for the login
+		// token or the deadline, says nothing about this call: the first
+		// attempt was sent and failed, and its error explains why.
+		if err != nil && notSent(err) {
+			return nil, first
+		}
 	}
 	return obj, err
 }

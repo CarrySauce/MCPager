@@ -343,8 +343,12 @@ func TestRestartWaitsForLogin(t *testing.T) {
 	short, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
 	_, err := r.RunHimalaya(short, []string{"-a", "work", "envelope", "list", "--", "DIEONCE"})
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "nothing was sent") {
-		t.Fatalf("err = %v, want the retry to wait for the login", err)
+	// The first attempt was sent and its session died, so the call reports
+	// that, with its stderr, and not that nothing was sent.
+	if err == nil || strings.Contains(err.Error(), "nothing was sent") ||
+		!strings.Contains(err.Error(), "session ended") || !strings.Contains(err.Error(), "connection reset by peer") ||
+		!strings.Contains(err.Error(), "safe to retry") {
+		t.Fatalf("err = %v, want the first attempt's error", err)
 	}
 	if got := countSub(readLines(t, paths.lines), "DIEONCE"); got != 1 {
 		t.Fatalf("DIEONCE sent %d times, want the retry held back", got)
@@ -367,5 +371,35 @@ func TestRestartWaitsForLogin(t *testing.T) {
 	defer pl.mu.Unlock()
 	if pl.warming {
 		t.Fatal("login token not released")
+	}
+}
+
+func TestUnsentWriteKeepsCache(t *testing.T) {
+	script := writeFakeCLI(t)
+	r, paths := newFakeRunner(t, script)
+	ctx := context.Background()
+	list := []string{"-a", "work", "envelope", "list", "--mailbox=INBOX"}
+	if _, err := r.RunHimalaya(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	pl := r.pool("himalaya", "work")
+	pl.mu.Lock()
+	pl.warming = true // another session is logging in
+	for _, p := range pl.every {
+		p.lastUsed = time.Now().Add(-idleRecycle - time.Second) // and none is warm
+	}
+	pl.mu.Unlock()
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	_, err := r.RunHimalaya(short, []string{"-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42"})
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := r.RunHimalaya(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	lines := readLines(t, paths.lines)
+	if countSub(lines, "delete") != 0 || countSub(lines, "envelope") != 1 {
+		t.Fatalf("lines = %v, want the unsent delete to keep the cached list", lines)
 	}
 }
