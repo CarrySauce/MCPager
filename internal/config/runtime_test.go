@@ -86,3 +86,27 @@ func hideEnv(t *testing.T, key string) {
 		t.Fatal(err)
 	}
 }
+
+func TestResolveInstructions(t *testing.T) {
+	for _, name := range []string{"MCPAGER_HIMALAYA_CONFIG", "MCPAGER_HIMALAYA_CONFIG_TOML", "MCPAGER_CALENDULA_CONFIG", "MCPAGER_CALENDULA_CONFIG_TOML", "MCPAGER_CARDAMUM_CONFIG", "MCPAGER_CARDAMUM_CONFIG_TOML", "MCPAGER_ALLOWED_ORIGINS"} {
+		hideEnv(t, name)
+	}
+	t.Setenv("MCPAGER_INSTRUCTIONS", "   ")
+	cfg, cleanup, err := ResolveRuntime(File{Instructions: "from file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	if cfg.Instructions != "from file" {
+		t.Fatalf("blank env replaced instructions: %q", cfg.Instructions)
+	}
+	t.Setenv("MCPAGER_INSTRUCTIONS", "Work mail means work.")
+	cfg, cleanup, err = ResolveRuntime(File{Instructions: "from file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	if cfg.Instructions != "Work mail means work." {
+		t.Fatalf("instructions = %q", cfg.Instructions)
+	}
+}

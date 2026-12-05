@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -10,16 +11,58 @@ import (
 	"github.com/CarrySauce/mcpager/internal/cli"
 )
 
-// Instructions is the server prompt. It names no CLI.
-const Instructions = "This server is the user's email, calendars, and contacts. " +
+// baseInstructions is the built-in server prompt. It names no CLI and no
+// account. Instructions adds the operator's notes and the account list.
+const baseInstructions = "This server is the user's email, calendars, and contacts, across one or more accounts. " +
 	"Email lives in a folder, an event lives on a calendar, and a person is a contact. " +
-	"Call list_accounts first and choose the account from those descriptions. " +
-	"Always pass account. Work mail means work-pinely. personal is only for private mail. work-marketmaking is the rare Russian work account. " +
-	"search_emails is slow, often a minute on Gmail. For recent mail, mail from the last hour, or \"what is in the inbox\", use list_emails on that folder with a short page. Use search_emails only when the user gives text, a sender, or something a plain list cannot answer. " +
-	"Do not call search_emails and list_emails for the same folder in one turn. " +
-	"send_email, delete_email, move_email, create_event, update_event, delete_event, and update_contact write; every other tool only reads. " +
-	"There is no tool that updates an email. " +
-	"Set send_email replyTo to the id from read_email to thread the sent email; omit replyTo to send a new email."
+	"Always pass account: every tool except list_accounts needs it. Choose it from the accounts below, or call list_accounts and choose from those descriptions. " +
+	"For recent or unread mail, or what is in a folder, use list_emails with a short page; an email without the seen flag is unread. " +
+	"search_emails is slow, often a minute on Gmail. Use it only when the user gives words, a sender, or dates a plain list cannot answer, and do not call search_emails and list_emails for the same folder in one turn. " +
+	"An email id belongs to its folder: pass that folder to read_email, mark_email, move_email, delete_email, and forward_email, and as replyToFolder to send_email. " +
+	"mark_email, move_email, and delete_email take several ids in one call. " +
+	"read_email returns the text body cut at maxChars, with truncated set when it was cut. " +
+	"To reply, set send_email replyTo to the email's id; omit to and subject to answer the sender under Re:. Omit replyTo to send a new email. " +
+	"send_email, forward_email, mark_email, delete_email, move_email, create_event, update_event, delete_event, and update_contact write; every other tool only reads. " +
+	"An error that says it is safe to retry may be retried once. After a write fails, check whether it was applied before sending it again."
+
+// Instructions is the server prompt: the built-in guidance, then notes from
+// the MCPager config, then one line per account with its domains and its
+// description. A nil list leaves the account lines out.
+func Instructions(notes string, list []accounts.Account) string {
+	var b strings.Builder
+	b.WriteString(baseInstructions)
+	if notes = strings.TrimSpace(notes); notes != "" {
+		b.WriteString("\n\n")
+		b.WriteString(notes)
+	}
+	if len(list) > 0 {
+		b.WriteString("\n\nAccounts:")
+		for _, account := range list {
+			var domains []string
+			if account.Mail != nil {
+				domains = append(domains, "email")
+			}
+			if account.Calendar != nil {
+				domains = append(domains, "calendars")
+			}
+			if account.Contacts != nil {
+				domains = append(domains, "contacts")
+			}
+			b.WriteString("\n- " + account.Name + " (" + strings.Join(domains, ", ") + ")")
+			if account.Description != "" {
+				b.WriteString(": " + account.Description)
+			}
+		}
+	}
+	return b.String()
+}
+
+// StartupAccounts lists the accounts once for Instructions. A CLI that
+// fails is left out; list_accounts reports it when called.
+func StartupAccounts(ctx context.Context, runner *cli.Runner, descriptions map[string]string) []accounts.Account {
+	result, _ := listAccounts(ctx, runner, descriptions)
+	return result.Accounts
+}
 
 // Names is every tool Register adds, in order.
 var Names = []string{
@@ -29,6 +72,8 @@ var Names = []string{
 	"read_email",
 	"search_emails",
 	"send_email",
+	"forward_email",
+	"mark_email",
 	"delete_email",
 	"move_email",
 	"list_calendars",

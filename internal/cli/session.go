@@ -135,7 +135,7 @@ func (r *Runner) runSession(ctx context.Context, name, account string, line []st
 	if name == "ortie" {
 		return nil, fmt.Errorf("ortie is not a tool")
 	}
-	st := statsFrom(ctx)
+	st := StatsFrom(ctx)
 	pl := r.pool(name, account)
 	start := time.Now()
 	p, err := pl.acquire(ctx)
@@ -163,7 +163,7 @@ func (r *Runner) runSession(ctx context.Context, name, account string, line []st
 // execKept writes one line to p and reads one answer. retry reports that
 // the process ended without an answer, which a read may send again.
 func (r *Runner) execKept(ctx context.Context, p *proc, name, account string, line []string, limit time.Duration, read bool) (map[string]any, bool, error) {
-	st := statsFrom(ctx)
+	st := StatsFrom(ctx)
 	now := time.Now()
 	if p.unusable() || now.Sub(p.lastUsed) >= idleRecycle {
 		p.discard()

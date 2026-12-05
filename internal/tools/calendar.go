@@ -106,7 +106,7 @@ func registerCalendar(server *mcp.Server, runner *cli.Runner) {
 }
 
 type listEventsInput struct {
-	Account   string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account   string `json:"account" jsonschema:"Account name from list_accounts."`
 	Calendar  string `json:"calendar,omitempty" jsonschema:"Calendar id from list_calendars. Omit for the default."`
 	From      string `json:"from,omitempty" jsonschema:"Include events on or after this day, YYYY-MM-DD."`
 	To        string `json:"to,omitempty" jsonschema:"Include events on or before this day, YYYY-MM-DD."`
@@ -116,13 +116,13 @@ type listEventsInput struct {
 }
 
 type eventRefInput struct {
-	Account  string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account  string `json:"account" jsonschema:"Account name from list_accounts."`
 	Calendar string `json:"calendar,omitempty" jsonschema:"Calendar id from list_calendars. Omit for the default."`
 	EventID  string `json:"eventId" jsonschema:"Event id from list_events."`
 }
 
 type searchEventsInput struct {
-	Account   string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account   string `json:"account" jsonschema:"Account name from list_accounts."`
 	Calendar  string `json:"calendar,omitempty" jsonschema:"Calendar id of a local pimdir calendar. Omit to search every one. iCloud and Google calendars do not serve search."`
 	Query     string `json:"query" jsonschema:"Words and phrases, plus summary, location, and date terms such as summary:standup or date:2026-12, combined with and, or, and not."`
 	Page      *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
@@ -131,7 +131,7 @@ type searchEventsInput struct {
 }
 
 type createEventInput struct {
-	Account     string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account     string `json:"account" jsonschema:"Account name from list_accounts."`
 	Calendar    string `json:"calendar,omitempty" jsonschema:"Calendar id from list_calendars. Omit for the default."`
 	Summary     string `json:"summary" jsonschema:"Event title."`
 	Start       string `json:"start" jsonschema:"Start. YYYY-MM-DD for a whole day, YYYY-MM-DDTHH:MM for a local time, with optional seconds, a trailing Z for UTC, or Zone:YYYY-MM-DDTHH:MM."`
@@ -143,7 +143,7 @@ type createEventInput struct {
 }
 
 type updateEventInput struct {
-	Account     string  `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account     string  `json:"account" jsonschema:"Account name from list_accounts."`
 	Calendar    string  `json:"calendar,omitempty" jsonschema:"Calendar id from list_calendars. Omit for the default."`
 	EventID     string  `json:"eventId" jsonschema:"Event id from list_events."`
 	Summary     *string `json:"summary,omitempty" jsonschema:"New title. An empty string clears it."`

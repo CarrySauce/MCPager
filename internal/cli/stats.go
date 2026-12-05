@@ -35,7 +35,8 @@ func WithStats(ctx context.Context) (context.Context, *Stats) {
 	return context.WithValue(ctx, statsKey{}, st), st
 }
 
-func statsFrom(ctx context.Context) *Stats {
+// StatsFrom is the Stats WithStats put in ctx, or nil.
+func StatsFrom(ctx context.Context) *Stats {
 	st, _ := ctx.Value(statsKey{}).(*Stats)
 	return st
 }
