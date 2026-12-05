@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/CarrySauce/mcpager/internal/cli"
 )
 
 // SlowToolAfter is how long a tool call may run before a status=slow line.
@@ -24,7 +26,10 @@ const (
 )
 
 // RequestLog writes one line for each MCP request when it finishes:
-// method, tool name for tools/call, status, and duration.
+// method, tool name for tools/call, status, and duration. A tool call also
+// logs its session work: time spent waiting for a free session (wait), how
+// many sessions it started (cold), the longest idle time of a session it
+// reused (idle), and how many reads it sent again (retry).
 // A tool call still running after SlowToolAfter logs the same fields with
 // status slow. Arguments, results, error text, and headers are omitted.
 // Those values can hold mail, attachment bytes, tokens, and account secrets.
@@ -43,6 +48,10 @@ func requestLog(logger *log.Logger, slowAfter time.Duration) mcp.Middleware {
 			}
 			start := time.Now()
 			name, isTool := callToolName(method, req)
+			var stats *cli.Stats
+			if isTool {
+				ctx, stats = cli.WithStats(ctx)
+			}
 			var (
 				mu    sync.Mutex
 				done  bool
@@ -64,14 +73,14 @@ func requestLog(logger *log.Logger, slowAfter time.Duration) mcp.Middleware {
 					if done {
 						return
 					}
-					logLine(logger, method, name, true, statusSlow, time.Since(start))
+					logLine(logger, method, name, true, statusSlow, time.Since(start), stats)
 				})
 			}
 			defer finish()
 
 			result, err := next(ctx, method, req)
 			finish()
-			logLine(logger, method, name, isTool, requestStatus(ctx, result, err), time.Since(start))
+			logLine(logger, method, name, isTool, requestStatus(ctx, result, err), time.Since(start), stats)
 			return result, err
 		}
 	}
@@ -120,13 +129,16 @@ func requestStatus(ctx context.Context, result mcp.Result, err error) string {
 	return statusOK
 }
 
-func logLine(logger *log.Logger, method, tool string, isTool bool, status string, d time.Duration) {
+func logLine(logger *log.Logger, method, tool string, isTool bool, status string, d time.Duration, stats *cli.Stats) {
 	method = logIdent(method)
 	if !isTool {
 		logger.Printf("mcp request method=%s status=%s duration=%s", method, status, formatDuration(d))
 		return
 	}
-	logger.Printf("mcp request method=%s tool=%s status=%s duration=%s", method, logIdent(tool), status, formatDuration(d))
+	snap := stats.Snapshot()
+	logger.Printf("mcp request method=%s tool=%s status=%s duration=%s wait=%s cold=%d idle=%s retry=%d",
+		method, logIdent(tool), status, formatDuration(d),
+		formatDuration(snap.Wait), snap.Cold, snap.Idle.Truncate(time.Second), snap.Retries)
 }
 
 // logIdent keeps a method or tool name on one log line.

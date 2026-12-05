@@ -93,6 +93,9 @@ func TestRequestLogOmitsSecrets(t *testing.T) {
 	if !strings.Contains(got, "mcp request method=tools/call tool=read_email status=error duration=") {
 		t.Fatalf("log: %s", got)
 	}
+	if !strings.Contains(got, " wait=0s cold=0 idle=0s retry=0") {
+		t.Fatalf("log has no session fields: %s", got)
+	}
 	if strings.Contains(got, "status=slow") {
 		t.Fatalf("fast call logged slow: %s", got)
 	}

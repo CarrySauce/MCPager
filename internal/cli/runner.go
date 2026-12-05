@@ -18,8 +18,8 @@ import (
 var Names = []string{"himalaya", "calendula", "cardamum", "ortie"}
 
 // Runner executes the embedded CLIs. ConfigPaths are repeated -c flags.
-// Mail and calendar commands reuse one supervised process per account.
-// timeout, when set, replaces commandTimeout. Tests use a short deadline.
+// Mail and calendar commands reuse a small pool of supervised processes per
+// account. timeout, when set, replaces every deadline. Tests use a short one.
 type Runner struct {
 	dir         string
 	bins        map[string]string
@@ -30,7 +30,7 @@ type Runner struct {
 	// is read. Tests cancel the context in that window.
 	afterWait func()
 	sessMu    sync.Mutex
-	sess      map[string]*proc
+	pools     map[string]*pool
 	mail      mailCache
 }
 
@@ -49,7 +49,7 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 		bins:        make(map[string]string, len(Names)),
 		configPaths: configPaths,
 		versions:    versions,
-		sess:        map[string]*proc{},
+		pools:       map[string]*pool{},
 		mail:        mailCache{entries: map[string]cached{}},
 	}
 	for _, name := range Names {
