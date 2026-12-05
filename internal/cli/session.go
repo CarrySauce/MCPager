@@ -108,7 +108,7 @@ func (r *Runner) RunHimalaya(ctx context.Context, args []string) (map[string]any
 		obj map[string]any
 		err error
 	)
-	if lineHasBreak(line) {
+	if lineHasBreak(line) || sendsMail(line) {
 		obj, err = r.RunJSON(ctx, "himalaya", args...)
 	} else {
 		limit := r.limitFor("himalaya", line)
@@ -126,6 +126,61 @@ func (r *Runner) RunHimalaya(ctx context.Context, args []string) (map[string]any
 	}
 	r.rememberMail(account, line, obj, seen)
 	return obj, nil
+}
+
+// sendsMail reports a compose, reply, or forward with --send. A send runs
+// as its own process, so it always opens fresh connections: a session kept
+// for reads keeps its IMAP connection warm, but any SMTP connection it opened
+// for an earlier send could have been closed by the server since, and a send
+// that fails that way is a write the server may not retry.
+func sendsMail(line []string) bool {
+	cmd, sub := verb(line)
+	if cmd != "message" || !hasFlag(line, "send") {
+		return false
+	}
+	return sub == "compose" || sub == "reply" || sub == "forward"
+}
+
+// reapIdle kills every free session idle for idleRecycle, so a burst that
+// grew the pool does not hold server connections open for hours. A session
+// handed out meanwhile is checked again under its own lock.
+func (r *Runner) reapIdle(now time.Time) {
+	r.sessMu.Lock()
+	pools := make([]*pool, 0, len(r.pools))
+	for _, pl := range r.pools {
+		pools = append(pools, pl)
+	}
+	r.sessMu.Unlock()
+	for _, pl := range pools {
+		pl.mu.Lock()
+		var idle []*proc
+		for _, p := range pl.free {
+			if p.cmd != nil && now.Sub(p.lastUsed) >= idleRecycle {
+				idle = append(idle, p)
+			}
+		}
+		pl.mu.Unlock()
+		for _, p := range idle {
+			p.mu.Lock()
+			if p.cmd != nil && !p.busy && now.Sub(p.lastUsed) >= idleRecycle {
+				p.discard()
+			}
+			p.mu.Unlock()
+		}
+	}
+}
+
+func (r *Runner) reapLoop(stop <-chan struct{}) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-tick.C:
+			r.reapIdle(now)
+		}
+	}
 }
 
 // runSession takes a session from the account's pool and runs line on it.
@@ -219,10 +274,19 @@ func (r *Runner) execKept(ctx context.Context, p *proc, name, account string, li
 			p.discard()
 			return nil, true, sessionEnded(name, read, tail.last())
 		}
+		reused := p.used
 		p.lastUsed = time.Now()
 		if text, ok := failureText(obj); ok {
+			err := fmt.Errorf("%s: %s", domainOf(name), text)
+			if argumentCodes[failureCode(obj)] {
+				p.used = true
+				return nil, false, err
+			}
+			// A connection error on a session that worked before is most
+			// likely a connection that went stale: a read may try once more
+			// on a new process. On a new session it is the server's answer.
 			p.dropClient = true
-			return nil, false, fmt.Errorf("%s: %s", domainOf(name), text)
+			return nil, reused && failureCode(obj) == "", err
 		}
 		p.used = true
 		return obj, false, nil
@@ -487,11 +551,59 @@ func shellJoin(args []string) string {
 	return strings.Join(quoted, " ")
 }
 
+// failureText reads a CLI error object: any object with a non-empty error
+// string, whether or not it has a code. A connection failure prints
+// {"code":null,"error":"connect ...","sources":[...],"backtrace":"..."}, so a
+// check that needs a code would return it as a result and cache it. The text
+// is the code when set, the error, and its sources. The backtrace is dropped.
 func failureText(obj map[string]any) (string, bool) {
 	msg, _ := obj["error"].(string)
-	code, _ := obj["code"].(string)
-	if msg == "" || code == "" {
+	if strings.TrimSpace(msg) == "" {
 		return "", false
 	}
-	return code + ": " + msg, true
+	text := msg
+	if sources, ok := obj["sources"].([]any); ok {
+		for _, src := range sources {
+			if s, ok := src.(string); ok && s != "" && !strings.Contains(text, s) {
+				text += ": " + s
+			}
+		}
+	}
+	if code := failureCode(obj); code != "" {
+		text = code + ": " + text
+	}
+	return text, true
+}
+
+func failureCode(obj map[string]any) string {
+	code, _ := obj["code"].(string)
+	return code
+}
+
+// argumentCodes are CLI error codes about the request, not the connection:
+// the session that answered them is still good and is kept. Any other error,
+// above all one with no code (a connection or protocol failure), drops the
+// session's client so the next command starts a new process.
+var argumentCodes = map[string]bool{
+	"message-not-found":     true,
+	"mailbox-not-found":     true,
+	"mailbox-duplicate":     true,
+	"message-too-complex":   true,
+	"attachment-too-large":  true,
+	"attachment-invalid":    true,
+	"search-invalid":        true,
+	"search-unsupported":    true,
+	"query-refused":         true,
+	"capability-missing":    true,
+	"page-token-invalid":    true,
+	"recipient-refused":     true,
+	"confirmation-required": true,
+	"stdin-taken":           true,
+	"flag-invalid":          true,
+	"tag-refused":           true,
+	"item-duplicate":        true,
+	"row-not-found":         true,
+	"thread-not-found":      true,
+	"identity-not-found":    true,
+	"submission-not-found":  true,
 }

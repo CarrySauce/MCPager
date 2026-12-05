@@ -538,6 +538,13 @@ for raw in sys.stdin:
         sys.stderr.write("noise\nconnection reset by peer\n")
         sys.stderr.flush()
         raise SystemExit(1)
+    elif "NETONCE" in line and not os.path.exists(died + ".net"):
+        open(died + ".net", "w").close()
+        emit('{"code":null,"error":"read 1.2.3.4:993","sources":["Connection reset by peer (os error 104)"],"backtrace":"0: secret frames"}')
+    elif "NETFAIL" in line:
+        emit('{"code":null,"error":"connect 1.2.3.4:993","sources":["Connection refused (os error 111)"],"backtrace":"0: secret frames"}')
+    elif "NOTFOUND" in line:
+        emit('{"code":"message-not-found","error":"no message 9 in INBOX"}')
     elif "FAIL" in line:
         emit('{"code":"auth","error":"denied"}')
     elif "ITEMERR" in line:

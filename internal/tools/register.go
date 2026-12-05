@@ -27,7 +27,8 @@ const baseInstructions = "This server is the user's email, calendars, and contac
 
 // Instructions is the server prompt: the built-in guidance, then notes from
 // the MCPager config, then one line per account with its domains and its
-// description. A nil list leaves the account lines out.
+// description. With no list it says to call list_accounts, since the base
+// text points the client at the account lines.
 func Instructions(notes string, list []accounts.Account) string {
 	var b strings.Builder
 	b.WriteString(baseInstructions)
@@ -35,7 +36,9 @@ func Instructions(notes string, list []accounts.Account) string {
 		b.WriteString("\n\n")
 		b.WriteString(notes)
 	}
-	if len(list) > 0 {
+	if len(list) == 0 {
+		b.WriteString("\n\nNo account list was read at startup, so call list_accounts first.")
+	} else {
 		b.WriteString("\n\nAccounts:")
 		for _, account := range list {
 			var domains []string

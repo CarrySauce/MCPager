@@ -209,3 +209,119 @@ func TestIsRead(t *testing.T) {
 		t.Errorf("list limit = %s", got)
 	}
 }
+
+func TestSessionErrors(t *testing.T) {
+	script := writeFakeCLI(t)
+
+	t.Run("an error with no code is an error and is not cached", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		list := []string{"-a", "work", "mailbox", "list", "--", "NETFAIL"}
+		for i := 0; i < 2; i++ {
+			obj, err := r.RunHimalaya(ctx, list)
+			if err == nil {
+				t.Fatalf("connection error returned as a result: %#v", obj)
+			}
+			if !strings.Contains(err.Error(), "connect 1.2.3.4:993: Connection refused") || strings.Contains(err.Error(), "frames") {
+				t.Fatalf("err = %v", err)
+			}
+		}
+		if got := countSub(readLines(t, paths.lines), "NETFAIL"); got != 2 {
+			t.Fatalf("NETFAIL sent %d times, want no cache", got)
+		}
+		if pids := readPIDs(t, paths.pids); len(pids) != 2 {
+			t.Fatalf("pids = %v, want the failed session replaced", pids)
+		}
+	})
+
+	t.Run("an argument error keeps the session", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		_, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "read", "--", "NOTFOUND"})
+		if err == nil || !strings.Contains(err.Error(), "message-not-found") {
+			t.Fatalf("err = %v", err)
+		}
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "envelope", "list"}); err != nil {
+			t.Fatal(err)
+		}
+		if pids := readPIDs(t, paths.pids); len(pids) != 1 {
+			t.Fatalf("pids = %v, want one session", pids)
+		}
+	})
+
+	t.Run("a connection error on a reused session retries a read", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
+			t.Fatal(err)
+		}
+		sctx, st := WithStats(ctx)
+		if _, err := r.RunHimalaya(sctx, []string{"-a", "work", "envelope", "list", "--", "NETONCE"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := countSub(readLines(t, paths.lines), "NETONCE"); got != 2 {
+			t.Fatalf("NETONCE sent %d times", got)
+		}
+		if snap := st.Snapshot(); snap.Retries != 1 {
+			t.Fatalf("stats = %+v", snap)
+		}
+	})
+
+	t.Run("a connection error on a new session is not retried", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		if _, err := r.RunHimalaya(context.Background(), []string{"-a", "work", "envelope", "list", "--", "NETFAIL"}); err == nil {
+			t.Fatal("want an error")
+		}
+		if got := countSub(readLines(t, paths.lines), "NETFAIL"); got != 1 {
+			t.Fatalf("NETFAIL sent %d times", got)
+		}
+	})
+
+	t.Run("a connection error on a write is not retried", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "delete", "--", "NETONCE"}); err == nil {
+			t.Fatal("want an error")
+		}
+		if got := countSub(readLines(t, paths.lines), "NETONCE"); got != 1 {
+			t.Fatalf("delete sent %d times", got)
+		}
+	})
+
+	t.Run("a send runs as its own process", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "reply", "--send", "--body=hi", "--", "1"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := countSub(readLines(t, paths.lines), "reply"); got != 0 {
+			t.Fatalf("send went through a session")
+		}
+		if got := countSub(readLines(t, paths.argv), "reply"); got != 1 {
+			t.Fatalf("argv = %v", readLines(t, paths.argv))
+		}
+	})
+
+	t.Run("idle sessions are reaped", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
+			t.Fatal(err)
+		}
+		r.reapIdle(time.Now())
+		pids := readPIDs(t, paths.pids)
+		if len(pids) != 1 || !pidAlive(pids[0]) {
+			t.Fatalf("fresh session reaped: %v", pids)
+		}
+		r.reapIdle(time.Now().Add(idleRecycle + time.Second))
+		if pidAlive(pids[0]) {
+			t.Fatal("idle session still running")
+		}
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "envelope", "list"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

@@ -148,7 +148,11 @@ func htmlToText(src string) string {
 	z := html.NewTokenizer(strings.NewReader(src))
 	var b strings.Builder
 	skip := 0
+	// hrefs and starts track open links: the address and where the link's
+	// text began. The address is added after the text unless the text
+	// already is that address.
 	var hrefs []string
+	var starts []int
 	for {
 		tt := z.Next()
 		switch tt {
@@ -184,6 +188,7 @@ func htmlToText(src string) string {
 					href = ""
 				}
 				hrefs = append(hrefs, href)
+				starts = append(starts, b.Len())
 				continue
 			}
 			if blockTag(tag) {
@@ -200,10 +205,12 @@ func htmlToText(src string) string {
 				continue
 			case "a":
 				if n := len(hrefs); n > 0 {
-					if href := hrefs[n-1]; href != "" && skip == 0 {
+					href, start := hrefs[n-1], starts[n-1]
+					label := strings.TrimSpace(b.String()[start:])
+					if href != "" && skip == 0 && label != href && strings.TrimSuffix(label, "/") != strings.TrimSuffix(href, "/") {
 						b.WriteString(" (" + href + ")")
 					}
-					hrefs = hrefs[:n-1]
+					hrefs, starts = hrefs[:n-1], starts[:n-1]
 				}
 				continue
 			}

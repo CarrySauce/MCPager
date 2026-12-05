@@ -31,6 +31,7 @@ type Runner struct {
 	afterWait func()
 	sessMu    sync.Mutex
 	pools     map[string]*pool
+	stopReap  chan struct{}
 	mail      mailCache
 }
 
@@ -51,6 +52,7 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 		versions:    versions,
 		pools:       map[string]*pool{},
 		mail:        mailCache{entries: map[string]cached{}},
+		stopReap:    make(chan struct{}),
 	}
 	for _, name := range Names {
 		body, err := Binaries.ReadFile("bin/" + name)
@@ -65,6 +67,7 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 		}
 		r.bins[name] = path
 	}
+	go r.reapLoop(r.stopReap)
 	return r, nil
 }
 
@@ -72,6 +75,10 @@ func Materialize(configPaths map[string][]string) (*Runner, error) {
 func (r *Runner) Cleanup() {
 	if r == nil {
 		return
+	}
+	if r.stopReap != nil {
+		close(r.stopReap)
+		r.stopReap = nil
 	}
 	r.stopSessions()
 	if r.dir != "" {

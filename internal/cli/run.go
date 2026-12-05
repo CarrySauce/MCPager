@@ -120,15 +120,11 @@ func commandKilled(err error) bool {
 }
 
 func cliFailure(stdout, stderr []byte, runErr error) string {
-	var parsed struct {
-		Code  *string `json:"code"`
-		Error string  `json:"error"`
-	}
-	if json.Unmarshal(stdout, &parsed) == nil && parsed.Error != "" {
-		if parsed.Code != nil && *parsed.Code != "" {
-			return *parsed.Code + ": " + parsed.Error
+	var obj map[string]any
+	if json.Unmarshal(stdout, &obj) == nil && obj != nil {
+		if text, ok := failureText(obj); ok {
+			return text
 		}
-		return parsed.Error
 	}
 	if len(stdout) > 0 {
 		return string(stdout)
@@ -199,7 +195,7 @@ func waitError(ctx context.Context, name string, limit time.Duration, err error)
 		err = ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: no free session within %s because other commands on this account are still running; nothing was sent, so it is safe to retry: %w",
+		return fmt.Errorf("%s: timed out after %s before the command was sent, waiting for other commands on this account or for a session to start; nothing was sent, so it is safe to retry: %w",
 			domainOf(name), limit, context.DeadlineExceeded)
 	}
 	return err

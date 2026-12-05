@@ -138,6 +138,9 @@ func registerMail(server *mcp.Server, runner *cli.Runner) {
 		if removeArgs != nil {
 			res, err := run(ctx, runner, "himalaya", removeArgs)
 			if err != nil {
+				if addArgs != nil {
+					return nil, fmt.Errorf("the flags in add were set, but removing failed: %w", err)
+				}
 				return nil, err
 			}
 			out["removed"] = res
@@ -237,7 +240,7 @@ type markEmailInput struct {
 type sendEmailInput struct {
 	Account       string           `json:"account" jsonschema:"Account name from list_accounts."`
 	From          string           `json:"from,omitempty" jsonschema:"Sender address. Omit for the account address."`
-	To            []string         `json:"to,omitempty" jsonschema:"Recipient addresses. Required for a new email. For a reply, omit to answer the sender."`
+	To            []string         `json:"to,omitempty" jsonschema:"Recipient addresses. Required for a new email. For a reply, omit to answer the sender; any address given replaces the sender, so include the sender to keep them."`
 	Cc            []string         `json:"cc,omitempty" jsonschema:"Carbon-copy addresses."`
 	Bcc           []string         `json:"bcc,omitempty" jsonschema:"Blind carbon-copy addresses."`
 	Subject       string           `json:"subject,omitempty" jsonschema:"Subject line, sent as given. Required for a new email. For a reply, omit for Re: and the original subject."`
@@ -573,8 +576,9 @@ func forwardEmailArgs(in forwardEmailInput) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The body is always passed, even empty: without one the CLI would read
-	// the body from stdin, which is the session's command stream.
+	// The body is always passed, even empty, so the CLI never asks for one
+	// on stdin. A send runs as its own process with no stdin; inside a
+	// session the CLI would refuse with stdin-taken.
 	args, err = appendEq(args, "body", in.Body)
 	if err != nil {
 		return nil, err

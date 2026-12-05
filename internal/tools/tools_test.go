@@ -1594,8 +1594,8 @@ func TestInstructionsNotesAndAccounts(t *testing.T) {
 			t.Fatalf("instructions missing %q:\n%s", line, got)
 		}
 	}
-	if Instructions("", nil) != baseInstructions {
-		t.Fatal("empty notes and accounts changed the base text")
+	if got := Instructions("", nil); !strings.HasPrefix(got, baseInstructions) || !strings.Contains(got, "call list_accounts first") {
+		t.Fatalf("no account list: %s", got)
 	}
 }
 
@@ -1610,6 +1610,10 @@ func TestTrimMessage(t *testing.T) {
 	msg = trimMessage(map[string]any{"text": nil, "html": "<p>a &amp; b</p>"}, false, 0)
 	if msg["text"] != "a & b" || msg["textFromHtml"] != true {
 		t.Fatalf("html fallback: %#v", msg)
+	}
+	links := htmlToText(`<a href="https://x.example/">https://x.example/</a> <a href="https://y.example/p">More</a> <a href="mailto:a@b">mail</a>`)
+	if links != "https://x.example/ More (https://y.example/p) mail" {
+		t.Fatalf("links = %q", links)
 	}
 	env := compactEnvelopes(map[string]any{"envelopes": []any{map[string]any{
 		"id": "1", "subject": "s", "date": "d",
