@@ -30,6 +30,7 @@ import (
 //
 // Only one session of an account starts at a time (warming): its first
 // command logs in, and a second login in parallel could race a token refresh.
+// That holds for every start, including a restart inside a call.
 //
 // The call's deadline starts when it arrives, before it waits for a session.
 // A call still running at the deadline kills that process and returns.
@@ -207,17 +208,21 @@ func (r *Runner) runSession(ctx context.Context, name, account string, line []st
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	read := isRead(name, line)
-	obj, retry, err := r.execKept(ctx, p, name, account, line, limit, read)
+	obj, retry, err := r.execKept(ctx, pl, p, name, account, line, limit, read)
 	if retry && read && ctx.Err() == nil {
 		st.addRetry()
-		obj, _, err = r.execKept(ctx, p, name, account, line, limit, read)
+		obj, _, err = r.execKept(ctx, pl, p, name, account, line, limit, read)
 	}
 	return obj, err
 }
 
 // execKept writes one line to p and reads one answer. retry reports that
 // the process ended without an answer, which a read may send again.
-func (r *Runner) execKept(ctx context.Context, p *proc, name, account string, line []string, limit time.Duration, read bool) (map[string]any, bool, error) {
+//
+// Every start takes the account's login token first (beginWarm), whether p
+// came from acquire as a cold session or was handed out warm and has to be
+// restarted: a read retry, or a process that died after acquire chose it.
+func (r *Runner) execKept(ctx context.Context, pl *pool, p *proc, name, account string, line []string, limit time.Duration, read bool) (map[string]any, bool, error) {
 	st := StatsFrom(ctx)
 	now := time.Now()
 	if p.unusable() || now.Sub(p.lastUsed) >= idleRecycle {
@@ -225,6 +230,12 @@ func (r *Runner) execKept(ctx context.Context, p *proc, name, account string, li
 	}
 	if p.cmd == nil {
 		if err := ctx.Err(); err != nil {
+			return nil, false, waitError(ctx, name, limit, err)
+		}
+		waitStart := time.Now()
+		err := pl.beginWarm(ctx, p)
+		st.addWait(time.Since(waitStart))
+		if err != nil {
 			return nil, false, waitError(ctx, name, limit, err)
 		}
 		if err := p.start(r, name, account); err != nil {
@@ -374,6 +385,35 @@ func (pl *pool) acquire(ctx context.Context) (*proc, error) {
 		case <-wake:
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		}
+	}
+}
+
+// beginWarm gives p the account's login token, waiting while another
+// session holds it. A p that already holds it (taken cold by acquire) passes
+// straight through. release returns the token.
+func (pl *pool) beginWarm(ctx context.Context, p *proc) error {
+	for {
+		pl.mu.Lock()
+		if p.warming {
+			pl.mu.Unlock()
+			return nil
+		}
+		if !pl.warming {
+			pl.warming = true
+			p.warming = true
+			pl.mu.Unlock()
+			return nil
+		}
+		if pl.wake == nil {
+			pl.wake = make(chan struct{})
+		}
+		wake := pl.wake
+		pl.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 }

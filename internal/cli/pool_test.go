@@ -325,3 +325,47 @@ func TestSessionErrors(t *testing.T) {
 		}
 	})
 }
+
+// A restart inside a call, such as a read retry, logs in like any new
+// session, so it waits while another session of the account is logging in.
+func TestRestartWaitsForLogin(t *testing.T) {
+	script := writeFakeCLI(t)
+	r, paths := newFakeRunner(t, script)
+	ctx := context.Background()
+	if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
+		t.Fatal(err)
+	}
+	pl := r.pool("himalaya", "work")
+	pl.mu.Lock()
+	pl.warming = true // another session of this account is logging in
+	pl.mu.Unlock()
+
+	short, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	_, err := r.RunHimalaya(short, []string{"-a", "work", "envelope", "list", "--", "DIEONCE"})
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("err = %v, want the retry to wait for the login", err)
+	}
+	if got := countSub(readLines(t, paths.lines), "DIEONCE"); got != 1 {
+		t.Fatalf("DIEONCE sent %d times, want the retry held back", got)
+	}
+	if pids := readPIDs(t, paths.pids); len(pids) != 1 {
+		t.Fatalf("pids = %v, want no second login", pids)
+	}
+
+	pl.mu.Lock()
+	pl.warming = false
+	if pl.wake != nil {
+		close(pl.wake)
+		pl.wake = nil
+	}
+	pl.mu.Unlock()
+	if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "envelope", "list", "--", "DIEONCE"}); err != nil {
+		t.Fatal(err)
+	}
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.warming {
+		t.Fatal("login token not released")
+	}
+}
