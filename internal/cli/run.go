@@ -6,13 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 )
 
-// commandTimeout is the kill deadline for one CLI command. A call still
-// running then is killed and not retried. The caller's context can be shorter.
-const commandTimeout = 120 * time.Second
+// commandTimeout is the deadline for a write, a search, and a contacts
+// command. readTimeout is the deadline for every other read. Both start when
+// the call arrives, before it waits for a session. A call still running then
+// is killed. The caller's context can be shorter.
+const (
+	commandTimeout = 120 * time.Second
+	readTimeout    = 60 * time.Second
+)
 
 // RunJSON runs one CLI with --json and this runner's -c paths.
 // args are the command after the global flags, for example
@@ -25,7 +31,10 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	if name == "ortie" {
 		return nil, fmt.Errorf("ortie is not a tool")
 	}
-	ctx, cancel := context.WithTimeout(ctx, r.limit())
+	_, line := splitAccount(args)
+	limit := r.limitFor(name, line)
+	read := isRead(name, line)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	argv := make([]string, 0, 2+len(args))
@@ -47,23 +56,48 @@ func (r *Runner) RunJSON(ctx context.Context, name string, args ...string) (map[
 	if r.afterWait != nil {
 		r.afterWait()
 	}
-	return commandOutput(ctx, name, runErr, stdout.Bytes(), stderr.Bytes())
+	return commandOutput(ctx, name, limit, read, runErr, stdout.Bytes(), stderr.Bytes())
 }
 
 // commandOutput returns a one-shot result. A process that already exited 0
 // keeps its stdout: a context that ends in the same moment must not turn
 // a finished write into a timeout, or a retry would send it again.
-func commandOutput(ctx context.Context, name string, runErr error, stdout, stderr []byte) (map[string]any, error) {
+//
+// Exit 3 is a partial result: the CLI printed the page or the receipt and
+// listed what it could not do under errors. That object is the result.
+func commandOutput(ctx context.Context, name string, limit time.Duration, read bool, runErr error, stdout, stderr []byte) (map[string]any, error) {
 	if runErr == nil {
 		return parseObject(name, stdout)
 	}
-	if ctx.Err() != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, timeoutError(name)
-		}
-		return nil, ctx.Err()
+	if obj, ok := partialResult(runErr, stdout); ok {
+		return obj, nil
 	}
-	return nil, fmt.Errorf("%s: %s", name, cliFailure(bytes.TrimSpace(stdout), stderr, runErr))
+	if ctx.Err() != nil {
+		return nil, killedError(ctx, name, limit, read)
+	}
+	return nil, fmt.Errorf("%s: %s", domainOf(name), cliFailure(bytes.TrimSpace(stdout), stderr, runErr))
+}
+
+// partialExit is the CLI's exit status for a result whose errors list is
+// not empty.
+const partialExit = 3
+
+func partialResult(runErr error, stdout []byte) (map[string]any, bool) {
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != partialExit {
+		return nil, false
+	}
+	var obj map[string]any
+	if json.Unmarshal(bytes.TrimSpace(stdout), &obj) != nil || obj == nil {
+		return nil, false
+	}
+	if _, failed := failureText(obj); failed {
+		return nil, false
+	}
+	if _, ok := obj["errors"]; !ok {
+		return nil, false
+	}
+	return obj, true
 }
 
 func parseObject(name string, stdout []byte) (map[string]any, error) {
@@ -86,15 +120,11 @@ func commandKilled(err error) bool {
 }
 
 func cliFailure(stdout, stderr []byte, runErr error) string {
-	var parsed struct {
-		Code  *string `json:"code"`
-		Error string  `json:"error"`
-	}
-	if json.Unmarshal(stdout, &parsed) == nil && parsed.Error != "" {
-		if parsed.Code != nil && *parsed.Code != "" {
-			return *parsed.Code + ": " + parsed.Error
+	var obj map[string]any
+	if json.Unmarshal(stdout, &obj) == nil && obj != nil {
+		if text, ok := failureText(obj); ok {
+			return text
 		}
-		return parsed.Error
 	}
 	if len(stdout) > 0 {
 		return string(stdout)
@@ -105,13 +135,93 @@ func cliFailure(stdout, stderr []byte, runErr error) string {
 	return runErr.Error()
 }
 
-func (r *Runner) limit() time.Duration {
+// limitFor is the deadline for one command. A test timeout replaces both.
+func (r *Runner) limitFor(name string, line []string) time.Duration {
 	if r != nil && r.timeout > 0 {
 		return r.timeout
+	}
+	if _, sub := verb(line); isRead(name, line) && sub != "search" {
+		return readTimeout
 	}
 	return commandTimeout
 }
 
-func timeoutError(name string) error {
-	return fmt.Errorf("%s: timed out: %w", name, context.DeadlineExceeded)
+// isRead reports a command that changes nothing on the server, so sending
+// it again is safe. Anything not listed counts as a write.
+func isRead(name string, line []string) bool {
+	cmd, sub := verb(line)
+	pair := cmd + " " + sub
+	if pair == "account list" {
+		return true
+	}
+	switch name {
+	case "himalaya":
+		switch pair {
+		case "mailbox list", "envelope list", "envelope search", "attachment list", "attachment download":
+			return true
+		case "message read":
+			return !hasFlag(line, "seen")
+		}
+	case "calendula":
+		switch pair {
+		case "calendar list", "event list", "event read", "event search":
+			return true
+		}
+	case "cardamum":
+		switch pair {
+		case "addressbook list", "card list", "card read":
+			return true
+		}
+	}
+	return false
+}
+
+// domainOf names a CLI the way tool text does.
+func domainOf(name string) string {
+	switch name {
+	case "himalaya":
+		return "mail"
+	case "calendula":
+		return "calendar"
+	case "cardamum":
+		return "contacts"
+	}
+	return name
+}
+
+// waitError is a call whose context ended before its command was written.
+func waitError(ctx context.Context, name string, limit time.Duration, err error) error {
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: timed out after %s before the command was sent, waiting for other commands on this account or for a session to start; nothing was sent, so it is safe to retry: %w",
+			domainOf(name), limit, context.DeadlineExceeded)
+	}
+	return err
+}
+
+// killedError is a call whose command was sent and then killed.
+func killedError(ctx context.Context, name string, limit time.Duration, read bool) error {
+	err := ctx.Err()
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: no answer within %s, so the command was stopped and its session restarted. %s: %w",
+			domainOf(name), limit, retryHint(read), context.DeadlineExceeded)
+	}
+	return err
+}
+
+func sessionEnded(name string, read bool, stderr string) error {
+	msg := domainOf(name) + ": the session ended without an answer"
+	if stderr != "" {
+		msg += " (" + stderr + ")"
+	}
+	return fmt.Errorf("%s. %s", msg, retryHint(read))
+}
+
+func retryHint(read bool) string {
+	if read {
+		return "This call only reads, so it is safe to retry"
+	}
+	return "The change may already have been applied, so check before retrying"
 }

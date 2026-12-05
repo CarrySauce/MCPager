@@ -3,21 +3,105 @@ package tools
 import (
 	"fmt"
 	"strings"
+
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
+// withAccount starts an argv with -a and the account. Every tool but
+// list_accounts names one, so a call cannot fall through to a CLI default.
 func withAccount(account string, cmd ...string) ([]string, error) {
+	if account == "" {
+		return nil, fmt.Errorf("account is required; call list_accounts for the names")
+	}
 	if err := oneLine("account", account); err != nil {
 		return nil, err
 	}
 	if strings.HasPrefix(account, "-") {
 		return nil, fmt.Errorf("invalid account name")
 	}
-	var args []string
-	if account != "" {
-		args = append(args, "-a", account)
-	}
+	args := []string{"-a", account}
 	args = append(args, cmd...)
 	return args, nil
+}
+
+// appendFolder adds --flag=folder when the folder is set.
+func appendFolder(args []string, flag, folder string) ([]string, error) {
+	if folder == "" {
+		return args, nil
+	}
+	return appendLine(args, flag, folder)
+}
+
+// appendPositionals adds -- and every value. At least one is required.
+func appendPositionals(args []string, values []string, what string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, fmt.Errorf("%s needs at least one id", what)
+	}
+	out := append(args, "--")
+	for _, value := range values {
+		if value == "" {
+			return nil, fmt.Errorf("%s has an empty id", what)
+		}
+		if err := oneLine(what, value); err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}
+
+func enumHas(values []any, s string) bool {
+	for _, v := range values {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// inferSchema is the SDK's schema for In, which a tool can then narrow.
+func inferSchema[In any]() *jsonschema.Schema {
+	schema, err := jsonschema.For[In](nil)
+	if err != nil {
+		panic(err)
+	}
+	return schema
+}
+
+// arraySchema is the inferred schema for In with each named property a
+// plain array. A slice field infers as array or null, and these are required.
+func arraySchema[In any](props ...string) *jsonschema.Schema {
+	schema := inferSchema[In]()
+	requireArray(schema, props...)
+	return schema
+}
+
+func requireArray(schema *jsonschema.Schema, props ...string) {
+	for _, prop := range props {
+		field := schema.Properties[prop]
+		if field == nil {
+			panic("schema has no " + prop)
+		}
+		field.Types = nil
+		field.Type = "array"
+		field.MinItems = jsonschema.Ptr(1)
+	}
+}
+
+func setEnum(schema *jsonschema.Schema, prop string, values []any) {
+	field := schema.Properties[prop]
+	if field == nil {
+		panic("schema has no " + prop)
+	}
+	field.Enum = values
+}
+
+func setItemEnum(schema *jsonschema.Schema, prop string, values []any) {
+	field := schema.Properties[prop]
+	if field == nil || field.Items == nil {
+		panic("schema has no array " + prop)
+	}
+	field.Items.Enum = values
 }
 
 func appendEq(args []string, flag, value string) ([]string, error) {

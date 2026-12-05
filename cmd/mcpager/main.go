@@ -47,14 +47,17 @@ func main() {
 		log.Fatal(err)
 	}
 
+	descriptions := cfg.AccountDescriptions()
+	instructions := tools.Instructions(cfg.Instructions, tools.StartupAccounts(ctx, runner, descriptions))
+
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcpager",
-		Version: "0.4.6",
+		Version: "0.5.0",
 	}, &mcp.ServerOptions{
-		Instructions: tools.Instructions,
+		Instructions: instructions,
 	})
 	mcpServer.AddReceivingMiddleware(server.RequestLog(log.Default()))
-	tools.Register(mcpServer, runner, cfg.AccountDescriptions())
+	tools.Register(mcpServer, runner, descriptions)
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		server.StreamableOptions(cfg.Listen),

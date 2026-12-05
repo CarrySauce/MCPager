@@ -33,10 +33,10 @@ func TestArgGuards(t *testing.T) {
 	if _, err := withAccount("-work", "envelope", "list"); err == nil {
 		t.Fatal("account starting with a dash was accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", Save: "Sent", NoSave: true}) == nil {
 		t.Fatal("save and noSave together were accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", ReplyTo: "bad\nid"}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", ReplyTo: "bad\nid"}) == nil {
 		t.Fatal("replyTo with a newline was accepted")
 	}
 	if _, err := createEventArgs(createEventInput{Summary: "x", Start: "2026-12-01", End: "2026-12-02", Duration: "P1D"}); err == nil {
@@ -55,8 +55,35 @@ func TestArgGuards(t *testing.T) {
 	if _, err := searchEmailArgs(searchEmailsInput{}); err == nil {
 		t.Fatal("empty email query was accepted")
 	}
-	if _, err := moveEmailArgs(moveEmailInput{MessageID: "id"}); err == nil {
+	if _, err := moveEmailArgs(moveEmailInput{Account: "work", MessageIDs: []string{"id"}}); err == nil {
 		t.Fatal("move without a destination was accepted")
+	}
+	if _, err := moveEmailArgs(moveEmailInput{Account: "work", Destination: "Archive"}); err == nil {
+		t.Fatal("move without ids was accepted")
+	}
+	if _, err := deleteEmailArgs(emailIDsInput{Account: "work", MessageIDs: []string{"1", ""}}); err == nil {
+		t.Fatal("empty id was accepted")
+	}
+	if _, err := listEmailArgs(listEmailsInput{}); err == nil {
+		t.Fatal("missing account was accepted")
+	}
+	if _, _, err := markEmailArgs(markEmailInput{Account: "work", MessageIDs: []string{"1"}}); err == nil {
+		t.Fatal("mark with no flags was accepted")
+	}
+	if _, _, err := markEmailArgs(markEmailInput{Account: "work", MessageIDs: []string{"1"}, Add: []string{"deleted"}}); err == nil {
+		t.Fatal("unknown flag was accepted")
+	}
+	if _, err := searchEmailArgs(searchEmailsInput{Account: "work", Query: "x", Sort: "relevance"}); err == nil {
+		t.Fatal("unknown sort was accepted")
+	}
+	if rejectedSend(sendEmailInput{Account: "work", Body: "hi"}) == nil {
+		t.Fatal("new email without to was accepted")
+	}
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", ReplyAll: true}) == nil {
+		t.Fatal("replyAll without replyTo was accepted")
+	}
+	if _, err := forwardEmailArgs(forwardEmailInput{Account: "work", MessageID: "1"}); err == nil {
+		t.Fatal("forward without to was accepted")
 	}
 	if err := json.Unmarshal([]byte(`"/tmp/photo.jpg"`), new(sendAttachment)); err == nil {
 		t.Fatal("attachment path string was accepted")
@@ -64,16 +91,16 @@ func TestArgGuards(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"path":"/tmp/photo.jpg"}`), new(sendAttachment)); err == nil {
 		t.Fatal("attachment path object was accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{URL: "file:///etc/passwd"}}}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{URL: "file:///etc/passwd"}}}) == nil {
 		t.Fatal("file url was accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{URL: "ftp://example.com/a"}}}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{URL: "ftp://example.com/a"}}}) == nil {
 		t.Fatal("ftp url was accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Filename: "photo.jpg", MIME: "image/jpeg", Data: "!!!!"}}}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{Filename: "photo.jpg", MIME: "image/jpeg", Data: "!!!!"}}}) == nil {
 		t.Fatal("invalid attachment base64 was accepted")
 	}
-	if rejectedSend(sendEmailInput{To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{}}}) == nil {
+	if rejectedSend(sendEmailInput{Account: "work", To: []string{"a@example.com"}, Body: "hi", Attachments: []sendAttachment{{}}}) == nil {
 		t.Fatal("empty attachment was accepted")
 	}
 }
@@ -85,7 +112,7 @@ func TestToolsOnLocalStores(t *testing.T) {
 	smtpAddr, smtpBody := startSMTP(t)
 	root := t.TempDir()
 	mail := filepath.Join(root, "mail")
-	for _, box := range []string{"INBOX", "Sent", "Trash"} {
+	for _, box := range []string{"INBOX", "Sent", "Trash", "Archive"} {
 		for _, sub := range []string{"cur", "new", "tmp"} {
 			if err := os.MkdirAll(filepath.Join(mail, box, sub), 0o755); err != nil {
 				t.Fatal(err)
@@ -104,6 +131,39 @@ func TestToolsOnLocalStores(t *testing.T) {
 		"",
 	}, "\r\n")
 	if err := os.WriteFile(filepath.Join(mail, "INBOX", "new", "fixture.msg"), []byte(msg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archived := strings.Join([]string{
+		"From: Grace <grace@example.com>",
+		"To: Local <local@example.com>",
+		"Subject: Archived thread",
+		"Date: Wed, 2 Jan 2026 12:00:00 +0000",
+		"Message-ID: <archive-1@example.com>",
+		"",
+		"Archived body.",
+		"",
+	}, "\r\n")
+	if err := os.WriteFile(filepath.Join(mail, "Archive", "new", "archive.msg"), []byte(archived), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newsletter := strings.Join([]string{
+		"From: News <news@example.com>",
+		"To: Local <local@example.com>",
+		"Subject: Newsletter",
+		"Date: Thu, 3 Jan 2026 12:00:00 +0000",
+		"Message-ID: <news-1@example.com>",
+		"MIME-Version: 1.0",
+		"Content-Type: text/html; charset=utf-8",
+		"",
+		"<html><head><style>p { color: red; }</style></head><body>",
+		"<script>alert(1)</script><h1>Big&nbsp;news</h1>",
+		"<p>First paragraph of the newsletter with plenty of words in it.</p>",
+		"<ul><li>One</li><li>Two</li></ul>",
+		"<p><a href=\"https://example.com/post\">Read more</a></p>",
+		"</body></html>",
+		"",
+	}, "\r\n")
+	if err := os.WriteFile(filepath.Join(mail, "Archive", "new", "news.msg"), []byte(newsletter), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cals := filepath.Join(root, "cals")
@@ -296,7 +356,7 @@ addressbook.default = "people"
 		"account":     "work",
 		"folder":      "INBOX",
 		"destination": "Sent",
-		"messageId":   env["id"],
+		"messageIds":  []any{env["id"]},
 	})
 	if moved["count"] != float64(1) {
 		t.Fatalf("move: %#v", moved)
@@ -307,9 +367,9 @@ addressbook.default = "people"
 	})
 	movedID := sentBox["envelopes"].([]any)[0].(map[string]any)["id"]
 	deletedMsg := callTool(t, ts.URL, "delete_email", map[string]any{
-		"account":   "work",
-		"folder":    "Sent",
-		"messageId": movedID,
+		"account":    "work",
+		"folder":     "Sent",
+		"messageIds": []any{movedID},
 	})
 	if deletedMsg["count"] != float64(1) {
 		t.Fatalf("delete message: %#v", deletedMsg)
@@ -330,6 +390,120 @@ addressbook.default = "people"
 	}
 	if strings.Contains(smtpBody.String(), "In-Reply-To") || strings.Contains(smtpBody.String(), "References:") {
 		t.Fatalf("new email was threaded:\n%s", smtpBody.String())
+	}
+
+	archive := callTool(t, ts.URL, "list_emails", map[string]any{"account": "work", "folder": "Archive"})
+	var archiveID, newsID string
+	for _, item := range archive["envelopes"].([]any) {
+		row := item.(map[string]any)
+		for _, dropped := range []string{"messageId", "inReplyTo", "size"} {
+			if _, ok := row[dropped]; ok {
+				t.Fatalf("envelope keeps %s: %#v", dropped, row)
+			}
+		}
+		from, _ := row["from"].([]any)
+		switch row["subject"] {
+		case "Archived thread":
+			archiveID, _ = row["id"].(string)
+			if len(from) != 1 || from[0] != "Grace <grace@example.com>" {
+				t.Fatalf("compact from: %#v", row)
+			}
+		case "Newsletter":
+			newsID, _ = row["id"].(string)
+		}
+	}
+	if archiveID == "" || newsID == "" {
+		t.Fatalf("archive: %#v", archive)
+	}
+
+	rawArchiveReply := printUnsent(t, ctx, runner, himalaya, sendArgs(t, sendEmailInput{
+		Account:       "work",
+		Body:          "Thanks",
+		ReplyTo:       archiveID,
+		ReplyToFolder: "Archive",
+	}))
+	if !strings.Contains(rawArchiveReply, "archive-1@example.com") || !strings.Contains(rawArchiveReply, "Subject: Re: Archived thread") || !strings.Contains(rawArchiveReply, "grace@example.com") {
+		t.Fatalf("reply in Archive:\n%s", rawArchiveReply)
+	}
+
+	plain := callTool(t, ts.URL, "read_email", map[string]any{"account": "work", "folder": "Archive", "messageId": archiveID})
+	if _, ok := plain["html"]; ok || plain["truncated"] != nil || !strings.Contains(plain["text"].(string), "Archived body.") {
+		t.Fatalf("plain read: %#v", plain)
+	}
+	short := callTool(t, ts.URL, "read_email", map[string]any{"account": "work", "folder": "Archive", "messageId": newsID, "maxChars": 20})
+	if short["textFromHtml"] != true || short["truncated"] != true || len([]rune(short["text"].(string))) != 20 {
+		t.Fatalf("short read: %#v", short)
+	}
+	if _, ok := short["html"]; ok {
+		t.Fatalf("html kept: %#v", short)
+	}
+	full := callTool(t, ts.URL, "read_email", map[string]any{"account": "work", "folder": "Archive", "messageId": newsID, "maxChars": 0})
+	text := full["text"].(string)
+	for _, want := range []string{"Big news", "First paragraph", "- One", "Read more (https://example.com/post)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("html text missing %q:\n%s", want, text)
+		}
+	}
+	for _, unwanted := range []string{"alert", "color", "<p>"} {
+		if strings.Contains(text, unwanted) {
+			t.Fatalf("html text keeps %q:\n%s", unwanted, text)
+		}
+	}
+	withHTML := callTool(t, ts.URL, "read_email", map[string]any{"account": "work", "folder": "Archive", "messageId": newsID, "includeHtml": true})
+	if !strings.Contains(fmt.Sprint(withHTML["html"]), "<h1>") {
+		t.Fatalf("includeHtml: %#v", withHTML["html"])
+	}
+
+	marked := callTool(t, ts.URL, "mark_email", map[string]any{
+		"account":    "work",
+		"folder":     "Archive",
+		"messageIds": []any{archiveID, newsID},
+		"add":        []any{"flagged", "seen"},
+	})
+	if marked["added"] == nil || marked["removed"] != nil {
+		t.Fatalf("mark: %#v", marked)
+	}
+	unmarked := callTool(t, ts.URL, "mark_email", map[string]any{
+		"account":    "work",
+		"folder":     "Archive",
+		"messageIds": []any{newsID},
+		"remove":     []any{"seen"},
+	})
+	if unmarked["removed"] == nil {
+		t.Fatalf("unmark: %#v", unmarked)
+	}
+	archive = callTool(t, ts.URL, "list_emails", map[string]any{"account": "work", "folder": "Archive"})
+	for _, item := range archive["envelopes"].([]any) {
+		row := item.(map[string]any)
+		flags := fmt.Sprint(row["flags"])
+		wantSeen := row["id"] == archiveID
+		if !strings.Contains(flags, "flagged") || strings.Contains(flags, "seen") != wantSeen {
+			t.Fatalf("flags after mark (stale cache?): %#v", row)
+		}
+	}
+	flagged := callTool(t, ts.URL, "search_emails", map[string]any{
+		"account": "work",
+		"folder":  "Archive",
+		"query":   "is:flagged is:unread",
+		"sort":    "newest-first",
+	})
+	if rows := flagged["envelopes"].([]any); len(rows) != 1 || rows[0].(map[string]any)["id"] != newsID {
+		t.Fatalf("search is:flagged is:unread: %#v", flagged)
+	}
+
+	forwarded := callTool(t, ts.URL, "forward_email", map[string]any{
+		"account":   "work",
+		"folder":    "Archive",
+		"messageId": archiveID,
+		"to":        []any{"bob@example.com"},
+		"body":      "FYI below",
+		"noSave":    true,
+	})
+	if forwarded["sent"] != true {
+		t.Fatalf("forward: %#v", forwarded)
+	}
+	if body := smtpBody.String(); !strings.Contains(body, "FYI below") || !strings.Contains(body, "Archived thread") || !strings.Contains(body, "bob@example.com") {
+		t.Fatalf("forward capture:\n%s", body)
 	}
 
 	calendars := callTool(t, ts.URL, "list_calendars", map[string]any{"account": "work"})
@@ -434,9 +608,10 @@ addressbook.default = "people"
 func TestDescriptionsOmitCLINames(t *testing.T) {
 	ctx := context.Background()
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "mcpager", Version: "0.3.0"}, &mcp.ServerOptions{
-		Instructions: Instructions,
+		Instructions: Instructions("", nil),
 	})
 	Register(mcpServer, nil, nil)
+	instructions := Instructions("", nil)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	serverSession, err := mcpServer.Connect(ctx, serverTransport, nil)
@@ -451,27 +626,36 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 	t.Cleanup(func() { _ = clientSession.Close() })
 
 	init := clientSession.InitializeResult()
-	if init == nil || init.Instructions != Instructions {
+	if init == nil || init.Instructions != instructions {
 		t.Fatalf("instructions: %#v", init)
 	}
-	assertNoCLI(t, "instructions", Instructions)
-	if !strings.Contains(Instructions, "Call list_accounts first") || !strings.Contains(Instructions, "descriptions") {
-		t.Fatalf("instructions do not name descriptions: %s", Instructions)
+	assertNoCLI(t, "instructions", instructions)
+	if !strings.Contains(instructions, "call list_accounts") || !strings.Contains(instructions, "descriptions") {
+		t.Fatalf("instructions do not name descriptions: %s", instructions)
 	}
-	if strings.Contains(Instructions, "omit account") {
-		t.Fatalf("instructions still tell the client to omit account: %s", Instructions)
+	if strings.Contains(instructions, "omit account") {
+		t.Fatalf("instructions still tell the client to omit account: %s", instructions)
 	}
 	for _, part := range []string{
 		"Always pass account",
-		"Work mail means work-pinely",
-		"personal is only for private mail",
-		"work-marketmaking is the rare Russian work account",
 		"search_emails is slow, often a minute on Gmail",
-		"use list_emails on that folder with a short page",
-		"Do not call search_emails and list_emails for the same folder in one turn",
+		"use list_emails with a short page",
+		"do not call search_emails and list_emails for the same folder in one turn",
+		"replyToFolder",
+		"safe to retry",
 	} {
-		if !strings.Contains(Instructions, part) {
-			t.Errorf("instructions missing %q: %s", part, Instructions)
+		if !strings.Contains(instructions, part) {
+			t.Errorf("instructions missing %q: %s", part, instructions)
+		}
+	}
+	for _, name := range []string{"work-pinely", "work-marketmaking"} {
+		if strings.Contains(instructions, name) {
+			t.Errorf("built-in instructions name account %s", name)
+		}
+	}
+	for _, name := range Names {
+		if writesTool(name) && !strings.Contains(instructions, name) {
+			t.Errorf("instructions do not name write tool %s", name)
 		}
 	}
 
@@ -482,6 +666,8 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 	names := make([]string, 0, len(listed.Tools))
 	writes := map[string]bool{
 		"send_email":     true,
+		"forward_email":  true,
+		"mark_email":     true,
 		"delete_email":   true,
 		"move_email":     true,
 		"create_event":   true,
@@ -495,6 +681,8 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 		"search_emails": true,
 		"delete_email":  true,
 		"move_email":    true,
+		"mark_email":    true,
+		"forward_email": true,
 	}
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
@@ -545,10 +733,38 @@ func TestDescriptionsOmitCLINames(t *testing.T) {
 				t.Errorf("delete_email schema advertises attachments: %#v", props["attachments"])
 			}
 		}
-		if tool.Name == "read_email" || tool.Name == "delete_email" || tool.Name == "move_email" {
+		if tool.Name == "read_email" {
 			id, _ := props["messageId"].(map[string]any)
-			if id["description"] != "Email id returned by list_emails." {
+			if id["description"] != "Email id from list_emails or search_emails." {
 				t.Errorf("%s messageId = %#v", tool.Name, props["messageId"])
+			}
+		}
+		if tool.Name == "delete_email" || tool.Name == "move_email" || tool.Name == "mark_email" {
+			ids, _ := props["messageIds"].(map[string]any)
+			if ids["type"] != "array" {
+				t.Errorf("%s messageIds = %#v", tool.Name, props["messageIds"])
+			}
+		}
+		if tool.Name != "list_accounts" && !slices.Contains(requiredProps(t, tool), "account") {
+			t.Errorf("%s does not require account", tool.Name)
+		}
+		if tool.Name == "search_emails" {
+			sort, _ := props["sort"].(map[string]any)
+			if fmt.Sprint(sort["enum"]) != "[newest-first oldest-first title sender]" {
+				t.Errorf("search_emails sort = %#v", props["sort"])
+			}
+			query, _ := props["query"].(map[string]any)
+			for _, term := range []string{"is:unread", "has:attachment", "date:7d..", "@domain"} {
+				if !strings.Contains(fmt.Sprint(query["description"]), term) {
+					t.Errorf("search_emails query does not document %s", term)
+				}
+			}
+		}
+		if tool.Name == "mark_email" {
+			add, _ := props["add"].(map[string]any)
+			items, _ := add["items"].(map[string]any)
+			if !strings.Contains(fmt.Sprint(items["enum"]), "seen") {
+				t.Errorf("mark_email add = %#v", props["add"])
 			}
 		}
 		raw, err := json.Marshal(tool)
@@ -582,9 +798,11 @@ func TestMailAndEventArgv(t *testing.T) {
 	page := 2
 	size := 10
 	got, err := listEmailArgs(listEmailsInput{Account: "work"})
-	mustArgs(t, got, err, "-a", "work", "envelope", "list")
-	got, err = listEmailArgs(listEmailsInput{Account: "work", Folder: "INBOX"})
-	mustArgs(t, got, err, "-a", "work", "envelope", "list", "--mailbox=INBOX")
+	mustArgs(t, got, err, "-a", "work", "envelope", "list", "--page-size=10")
+	got, err = listEmailArgs(listEmailsInput{Account: "work", Folder: "INBOX", PageSize: &page})
+	mustArgs(t, got, err, "-a", "work", "envelope", "list", "--mailbox=INBOX", "--page-size=2")
+	got, err = searchEmailArgs(searchEmailsInput{Account: "work", Query: "is:unread", Sort: "newest-first"})
+	mustArgs(t, got, err, "-a", "work", "envelope", "search", "--page-size=10", "--sort=newest-first", "--", "is:unread")
 	got, err = searchEmailArgs(searchEmailsInput{
 		Account:  "work",
 		Folder:   "INBOX",
@@ -595,10 +813,17 @@ func TestMailAndEventArgv(t *testing.T) {
 	mustArgs(t, got, err, "-a", "work", "envelope", "search", "--mailbox=INBOX", "--page=2", "--page-size=10", "--", "from:ada subject:hi")
 	got, err = readEmailArgs(readEmailInput{Account: "work", Folder: "INBOX", MessageID: "42"})
 	mustArgs(t, got, err, "-a", "work", "message", "read", "--mailbox=INBOX", "--", "42")
-	got, err = deleteEmailArgs(emailIDInput{Account: "work", Folder: "INBOX", MessageID: "42"})
-	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42")
-	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageID: "42"})
+	got, err = deleteEmailArgs(emailIDsInput{Account: "work", Folder: "INBOX", MessageIDs: []string{"42", "43"}})
+	mustArgs(t, got, err, "-a", "work", "message", "delete", "--mailbox=INBOX", "--", "42", "43")
+	got, err = moveEmailArgs(moveEmailInput{Account: "work", Folder: "INBOX", Destination: "Archive", MessageIDs: []string{"42"}})
 	mustArgs(t, got, err, "-a", "work", "message", "move", "--from=INBOX", "--to=Archive", "--", "42")
+	addArgs, removeArgs, err := markEmailArgs(markEmailInput{Account: "work", Folder: "Archive", MessageIDs: []string{"1", "2"}, Add: []string{"flagged"}, Remove: []string{"seen"}})
+	mustArgs(t, addArgs, err, "-a", "work", "flag", "add", "--mailbox=Archive", "--flag=flagged", "--", "1", "2")
+	mustArgs(t, removeArgs, err, "-a", "work", "flag", "remove", "--mailbox=Archive", "--flag=seen", "--", "1", "2")
+	got, err = forwardEmailArgs(forwardEmailInput{Account: "work", Folder: "Archive", MessageID: "7", To: []string{"bob@example.com"}, NoAttachments: true, NoSave: true})
+	mustArgs(t, got, err, "-a", "work", "message", "forward", "--send", "--mailbox=Archive", "--to=bob@example.com", "--body=", "--no-attachments", "--no-save", "--", "7")
+	got = sendArgs(t, sendEmailInput{Account: "work", Body: "Thanks", ReplyTo: "9", ReplyToFolder: "Archive", ReplyAll: true})
+	mustArgs(t, got, nil, "-a", "work", "message", "reply", "--send", "--mailbox=Archive", "--all", "--body=Thanks", "--", "9")
 	got = sendArgs(t, sendEmailInput{
 		Account: "work",
 		To:      []string{"ada@example.com"},
@@ -888,6 +1113,7 @@ func TestAttachmentNames(t *testing.T) {
 		{Filename: "note-2.txt", MIME: "text/plain", Data: base64.StdEncoding.EncodeToString([]byte("three"))},
 	}
 	args, cleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
+		Account:     "work",
 		To:          []string{"a@example.com"},
 		Body:        "hi",
 		Attachments: files,
@@ -943,6 +1169,7 @@ func TestSendAttachmentBytes(t *testing.T) {
 			t.Fatalf("url was required for %s", shape)
 		}
 		args, cleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
+			Account:     "work",
 			To:          []string{"a@example.com"},
 			Body:        "hi",
 			Attachments: []sendAttachment{item},
@@ -978,6 +1205,7 @@ func TestSendAttachmentBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, cleanup, err := sendEmailArgs(context.Background(), sendEmailInput{
+		Account:     "work",
 		To:          []string{"a@example.com"},
 		Body:        "hi",
 		Attachments: []sendAttachment{sneaky},
@@ -1008,10 +1236,10 @@ func TestSendAttachmentSchema(t *testing.T) {
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte("photo-bytes"))
 	for _, raw := range []string{
-		`{"to":["a@example.com"],"body":"hi","attachments":[{"filename":"photo.jpg","mime":"image/jpeg","data":"` + encoded + `","id":"3","size":4,"path":null}]}`,
-		`{"to":["a@example.com"],"body":"hi","attachments":[{"type":"image","mimeType":"image/jpeg","data":"` + encoded + `","name":"photo.jpg"}]}`,
-		`{"to":["a@example.com"],"body":"hi","attachments":[{"type":"resource","resource":{"uri":"photo.jpg","mimeType":"image/jpeg","blob":"` + encoded + `"}}]}`,
-		`{"to":["a@example.com"],"body":"hi","attachments":[{"url":"https://example.com/photo.jpg"}]}`,
+		`{"account":"work","to":["a@example.com"],"body":"hi","attachments":[{"filename":"photo.jpg","mime":"image/jpeg","data":"` + encoded + `","id":"3","size":4,"path":null}]}`,
+		`{"account":"work","to":["a@example.com"],"body":"hi","attachments":[{"type":"image","mimeType":"image/jpeg","data":"` + encoded + `","name":"photo.jpg"}]}`,
+		`{"account":"work","to":["a@example.com"],"body":"hi","attachments":[{"type":"resource","resource":{"uri":"photo.jpg","mimeType":"image/jpeg","blob":"` + encoded + `"}}]}`,
+		`{"account":"work","to":["a@example.com"],"body":"hi","attachments":[{"url":"https://example.com/photo.jpg"}]}`,
 	} {
 		var value any
 		if err := json.Unmarshal([]byte(raw), &value); err != nil {
@@ -1022,7 +1250,7 @@ func TestSendAttachmentSchema(t *testing.T) {
 		}
 	}
 	var pathString any
-	if err := json.Unmarshal([]byte(`{"to":["a@example.com"],"body":"hi","attachments":["/tmp/already-there"]}`), &pathString); err != nil {
+	if err := json.Unmarshal([]byte(`{"account":"work","to":["a@example.com"],"body":"hi","attachments":["/tmp/already-there"]}`), &pathString); err != nil {
 		t.Fatal(err)
 	}
 	if err := resolved.Validate(&pathString); err == nil {
@@ -1124,6 +1352,30 @@ func mustArgs(t *testing.T, got []string, err error, want ...string) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("argv = %#v, want %#v", got, want)
 	}
+}
+
+func writesTool(name string) bool {
+	switch name {
+	case "send_email", "forward_email", "mark_email", "delete_email", "move_email",
+		"create_event", "update_event", "delete_event", "update_contact":
+		return true
+	}
+	return false
+}
+
+func requiredProps(t *testing.T, tool *mcp.Tool) []string {
+	t.Helper()
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	return schema.Required
 }
 
 func assertNoCLI(t *testing.T, where, text string) {
@@ -1323,5 +1575,53 @@ func serveSMTP(conn net.Conn, body *lockedBuffer) {
 		default:
 			_, _ = io.WriteString(conn, "250 ok\r\n")
 		}
+	}
+}
+
+func TestInstructionsNotesAndAccounts(t *testing.T) {
+	got := Instructions("  Work mail means work.  ", []accounts.Account{
+		{Name: "personal", Mail: &accounts.Domain{}},
+		{Name: "work", Description: "Work mail and calendar", Mail: &accounts.Domain{}, Calendar: &accounts.Domain{}, Contacts: &accounts.Domain{}},
+	})
+	if !strings.HasPrefix(got, baseInstructions+"\n\nWork mail means work.\n\nAccounts:") {
+		t.Fatalf("instructions:\n%s", got)
+	}
+	for _, line := range []string{
+		"\n- personal (email)",
+		"\n- work (email, calendars, contacts): Work mail and calendar",
+	} {
+		if !strings.Contains(got, line) {
+			t.Fatalf("instructions missing %q:\n%s", line, got)
+		}
+	}
+	if got := Instructions("", nil); !strings.HasPrefix(got, baseInstructions) || !strings.Contains(got, "call list_accounts first") {
+		t.Fatalf("no account list: %s", got)
+	}
+}
+
+func TestTrimMessage(t *testing.T) {
+	msg := trimMessage(map[string]any{"text": "héllo wörld", "html": "<p>x</p>"}, false, 5)
+	if msg["text"] != "héllo" || msg["truncated"] != true || msg["textLength"] != 11 {
+		t.Fatalf("trim: %#v", msg)
+	}
+	if _, ok := msg["html"]; ok {
+		t.Fatalf("html kept: %#v", msg)
+	}
+	msg = trimMessage(map[string]any{"text": nil, "html": "<p>a &amp; b</p>"}, false, 0)
+	if msg["text"] != "a & b" || msg["textFromHtml"] != true {
+		t.Fatalf("html fallback: %#v", msg)
+	}
+	links := htmlToText(`<a href="https://x.example/">https://x.example/</a> <a href="https://y.example/p">More</a> <a href="mailto:a@b">mail</a>`)
+	if links != "https://x.example/ More (https://y.example/p) mail" {
+		t.Fatalf("links = %q", links)
+	}
+	env := compactEnvelopes(map[string]any{"envelopes": []any{map[string]any{
+		"id": "1", "subject": "s", "date": "d",
+		"to":    []any{map[string]any{"name": nil, "email": "b@example.com"}},
+		"flags": []any{map[string]any{"raw": "\\Seen", "iana": "seen"}, map[string]any{"raw": "Work", "iana": nil}},
+	}}}, true)
+	row := env["envelopes"].([]any)[0].(map[string]any)
+	if fmt.Sprint(row["to"]) != "[b@example.com]" || fmt.Sprint(row["flags"]) != "[seen Work]" || row["from"] != nil {
+		t.Fatalf("compact: %#v", row)
 	}
 }

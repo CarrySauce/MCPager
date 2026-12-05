@@ -12,6 +12,8 @@ import (
 // MCPAGER_ALLOWED_ORIGINS, when set to a non-empty comma-separated list,
 // replaces allowed_origins. The listen address stays the one in the file.
 //
+// MCPAGER_INSTRUCTIONS, when set and not blank, replaces instructions.
+//
 // Each CLI config is one path. MCPAGER_HIMALAYA_CONFIG (and the calendula
 // and cardamum names) replaces that CLI's [cli.*.config] list. The matching
 // MCPAGER_*_CONFIG_TOML variable is the file body: it is written to a private
@@ -31,6 +33,10 @@ func ResolveRuntime(cfg File) (File, func(), error) {
 			}
 		}
 		cfg.AllowedOrigins = origins
+	}
+
+	if raw, ok := os.LookupEnv("MCPAGER_INSTRUCTIONS"); ok && strings.TrimSpace(raw) != "" {
+		cfg.Instructions = raw
 	}
 
 	dir, err := applyCLIEnv(&cfg)

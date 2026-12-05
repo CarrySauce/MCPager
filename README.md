@@ -6,22 +6,30 @@ Accounts are joined by name. `[accounts.work]` in each CLI's own config is the s
 
 `list_accounts` includes `description` when this server's config sets `[accounts.<name>].description` for that name. The field is documented in `config.example.toml`. An account with no description is still listed, and a description does not create an account.
 
+The server prompt is built at startup: general guidance, then the `instructions` string from the config (or `MCPAGER_INSTRUCTIONS`, which replaces it), then one line per account with its domains and description. Put account routing there, for example which account is work mail:
+
+```text
+MCPAGER_INSTRUCTIONS='Work mail means work-pinely. personal is only for private mail. work-marketmaking is the rare Russian work account.'
+```
+
 Auth is the `MCPAGER_TOKEN` environment variable, sent as `Authorization: Bearer`. There is no OAuth. The example config has no secrets. Do not commit a CLI config, a password, or a token.
 
 ## Tools
 
-Each tool runs that CLI with `--json` and, when the call names an account, `-a`. Config paths set below are repeated `-c` flags.
+Each tool runs that CLI with `--json` and `-a <account>`. Every tool except `list_accounts` requires `account`. Config paths set below are repeated `-c` flags.
 
 | Tool | Command |
 | --- | --- |
 | `list_accounts` | `account list` on all three, joined by name, plus `description` from this config when set |
 | `list_email_folders` | `himalaya mailbox list` |
-| `list_emails` | `himalaya envelope list` |
-| `read_email` | `himalaya message read`. Set `attachments` to also return each file's `filename` and base64 `data`. Clients do not fetch a URL in that result, so the bytes stay inline |
-| `search_emails` | `himalaya envelope search` |
-| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set. `attachments` take `filename`, `mime`, and base64 `data`, or an `http` or `https` `url` |
-| `delete_email` | `himalaya message delete` |
-| `move_email` | `himalaya message move` |
+| `list_emails` | `himalaya envelope list`, 10 per page unless `pageSize` is set. Each email is `id`, `date`, `subject`, `from` (or `to`) as `Name <address>` strings, and `flags` as names |
+| `read_email` | `himalaya message read`. Returns the text body cut at `maxChars` (default 20000, `0` for all) and marked `truncated`; `html` only with `includeHtml`; an HTML-only email gets text converted from its HTML (`textFromHtml`). Set `attachments` to also return each file's `filename` and base64 `data`. Clients do not fetch a URL in that result, so the bytes stay inline |
+| `search_emails` | `himalaya envelope search`, with `sort` as `--sort`, 10 per page unless `pageSize` is set, and the same compact emails |
+| `send_email` | `himalaya message compose --send`, or `himalaya message reply --send` when `replyTo` is set, with `replyToFolder` as `--mailbox` and `replyAll` as `--all`. `attachments` take `filename`, `mime`, and base64 `data`, or an `http` or `https` `url` |
+| `forward_email` | `himalaya message forward --send`, with `noAttachments` as `--no-attachments` |
+| `mark_email` | `himalaya flag add` for `add` and `himalaya flag remove` for `remove`, with every id at once |
+| `delete_email` | `himalaya message delete` with every id at once |
+| `move_email` | `himalaya message move` with every id at once |
 | `list_calendars` | `calendula calendar list` |
 | `list_events` | `calendula event list` |
 | `get_event` | `calendula event read` |
@@ -35,7 +43,13 @@ Each tool runs that CLI with `--json` and, when the call names an account, `-a`.
 
 `list_accounts` keeps a name that appears in only one file. The other domains are null.
 
-Mail and calendar commands for one account share a supervised session. A command is sent only when that process is still running, the previous command has finished, and the last command did not drop the client. Otherwise that process is killed and a new one starts. Folder lists are cached for 10 minutes. Message lists, searches, and reads that do not mark the message seen are cached for 60 seconds, by account, folder, and page, and a search also by its query and sort. Errors and attachment bytes are not cached. A folder change drops that account's folder cache. A flag change, move, delete, or send drops that account's list and search cache, and a write drops the cached read of the message it touches. A command still running after 120 seconds is killed and is not retried. Contacts commands start a new process each time and stop at the same limit.
+Mail and calendar commands run on supervised sessions, one long-running process each. Mail keeps up to three per account, so a slow search does not hold up a list or a read; calendar keeps one. Only one session of an account starts at a time. A call waits for a free session within its own deadline, so a call that gives up while waiting has sent nothing. A command is sent only when the process is still running, the previous command has finished, the last command did not drop the client, and the session ran a command in the last 4 minutes. Otherwise that process is killed and a new one starts, which also replaces a connection a network may have dropped while idle. Sessions idle that long are also closed in the background. Sends always run as their own process with fresh connections.
+
+The deadline starts when the call arrives: 60 seconds for a read, 120 seconds for a search or a write. A command still running then is killed. A read whose process ended without an answer, or that hit a connection error on a session that had worked before, is sent once more on a new process. A write is never sent again. A connection error is always returned as an error and never cached; an error about the request itself, such as an unknown message id, keeps the session. Error text says whether a retry is safe.
+
+Folder lists are cached for 10 minutes. Message lists, searches, and reads that do not mark the message seen are cached for 60 seconds, by account, folder, and page, and a search also by its query and sort. Errors and attachment bytes are not cached. A folder change drops that account's folder cache. A flag change, move, delete, or send drops that account's list and search cache, and a write drops the cached read of the message it touches. Contacts commands start a new process each time, with a 60 second deadline for reads and 120 for writes.
+
+Each tool call logs one line with its method, tool, status, and duration, plus `wait` (time waiting for a free session), `cold` (sessions started), `idle` (longest idle time of a reused session), and `retry`. Arguments, results, and error text are never logged.
 
 ## Build
 

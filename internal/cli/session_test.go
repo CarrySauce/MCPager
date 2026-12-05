@@ -180,7 +180,7 @@ func TestSupervisedSessions(t *testing.T) {
 		r.timeout = 200 * time.Millisecond
 		ctx := context.Background()
 		_, err := r.RunHimalaya(ctx, []string{"-a", "work", "envelope", "search", "--", "HANG"})
-		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "no answer within") || !strings.Contains(err.Error(), "safe to retry") {
 			t.Fatalf("err = %v", err)
 		}
 		pids := readPIDs(t, paths.pids)
@@ -448,7 +448,7 @@ func TestSupervisedSessions(t *testing.T) {
 func TestCommandOutputKeepsExitZero(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	obj, err := commandOutput(ctx, "himalaya", nil, []byte(`{"sent":true}`), nil)
+	obj, err := commandOutput(ctx, "himalaya", time.Second, false, nil, []byte(`{"sent":true}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestCommandOutputKeepsExitZero(t *testing.T) {
 	dead, stop := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer stop()
 	time.Sleep(time.Millisecond)
-	_, err = commandOutput(dead, "himalaya", errors.New("signal: killed"), []byte(`{"sent":true}`), nil)
+	_, err = commandOutput(dead, "himalaya", time.Second, false, errors.New("signal: killed"), []byte(`{"sent":true}`), nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("killed process = %v", err)
 	}
@@ -516,8 +516,13 @@ if not repl:
     blob = " ".join(sys.argv[1:])
     if "HANG" in blob:
         time.sleep(30)
+    if "PARTIAL" in blob:
+        emit('{"envelopes":[{"id":"1"}],"errors":[{"code":"message-not-found","error":"gone"}]}')
+        raise SystemExit(3)
     emit('{"ok":true,"errors":[]}')
     raise SystemExit(0)
+
+died = os.environ["MCPAGER_FAKE_LINES"] + ".died"
 
 for raw in sys.stdin:
     line = raw.rstrip("\n")
@@ -528,6 +533,18 @@ for raw in sys.stdin:
     elif "SLOW" in line:
         time.sleep(1.0)
         emit('{"ok":true,"errors":[]}')
+    elif "DIEONCE" in line and not os.path.exists(died):
+        open(died, "w").close()
+        sys.stderr.write("noise\nconnection reset by peer\n")
+        sys.stderr.flush()
+        raise SystemExit(1)
+    elif "NETONCE" in line and not os.path.exists(died + ".net"):
+        open(died + ".net", "w").close()
+        emit('{"code":null,"error":"read 1.2.3.4:993","sources":["Connection reset by peer (os error 104)"],"backtrace":"0: secret frames"}')
+    elif "NETFAIL" in line:
+        emit('{"code":null,"error":"connect 1.2.3.4:993","sources":["Connection refused (os error 111)"],"backtrace":"0: secret frames"}')
+    elif "NOTFOUND" in line:
+        emit('{"code":"message-not-found","error":"no message 9 in INBOX"}')
     elif "FAIL" in line:
         emit('{"code":"auth","error":"denied"}')
     elif "ITEMERR" in line:

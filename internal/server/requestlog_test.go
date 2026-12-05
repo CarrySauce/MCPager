@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/CarrySauce/mcpager/internal/cli"
 )
 
 func TestSlowToolAfter(t *testing.T) {
@@ -92,6 +94,9 @@ func TestRequestLogOmitsSecrets(t *testing.T) {
 	}
 	if !strings.Contains(got, "mcp request method=tools/call tool=read_email status=error duration=") {
 		t.Fatalf("log: %s", got)
+	}
+	if !strings.Contains(got, " wait=0s cold=0 idle=0s retry=0") {
+		t.Fatalf("log has no session fields: %s", got)
 	}
 	if strings.Contains(got, "status=slow") {
 		t.Fatalf("fast call logged slow: %s", got)
@@ -224,6 +229,36 @@ func TestRequestLogToolCallSession(t *testing.T) {
 	}
 	if strings.Contains(got, "status=slow") {
 		t.Fatalf("fast call logged slow:\n%s", got)
+	}
+}
+
+func TestRequestLogGivesToolsStats(t *testing.T) {
+	ctx := context.Background()
+	logger, _ := lineLogger()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "mcpager", Version: "0"}, nil)
+	srv.AddReceivingMiddleware(requestLog(logger, time.Hour))
+	sawStats := false
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_emails"}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		sawStats = cli.StatsFrom(ctx) != nil
+		return nil, map[string]any{}, nil
+	})
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	serverSession, err := srv.Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	clientSession, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = clientSession.Close() })
+	if _, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: "list_emails", Arguments: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if !sawStats {
+		t.Fatal("tool handler context has no session stats")
 	}
 }
 
