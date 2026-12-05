@@ -296,8 +296,7 @@ func (r *Runner) execKept(ctx context.Context, pl *pool, p *proc, name, account 
 		}
 		reused := p.used
 		p.lastUsed = time.Now()
-		if text, ok := failureText(obj); ok {
-			err := fmt.Errorf("%s: %s", domainOf(name), text)
+		if err := failureError(name, obj, read); err != nil {
 			if argumentCodes[failureCode(obj)] {
 				p.used = true
 				return nil, false, err

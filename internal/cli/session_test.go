@@ -519,6 +519,9 @@ if not repl:
     if "PARTIAL" in blob:
         emit('{"envelopes":[{"id":"1"}],"errors":[{"code":"message-not-found","error":"gone"}]}')
         raise SystemExit(3)
+    if "NETFAIL" in blob:
+        emit('{"code":null,"error":"connect 1.2.3.4:443","sources":["Connection refused (os error 111)"]}')
+        raise SystemExit(1)
     emit('{"ok":true,"errors":[]}')
     raise SystemExit(0)
 

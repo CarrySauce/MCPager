@@ -75,7 +75,7 @@ func commandOutput(ctx context.Context, name string, limit time.Duration, read b
 	if ctx.Err() != nil {
 		return nil, killedError(ctx, name, limit, read)
 	}
-	return nil, fmt.Errorf("%s: %s", domainOf(name), cliFailure(bytes.TrimSpace(stdout), stderr, runErr))
+	return nil, cliFailure(name, read, bytes.TrimSpace(stdout), stderr, runErr)
 }
 
 // partialExit is the CLI's exit status for a result whose errors list is
@@ -119,20 +119,36 @@ func commandKilled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func cliFailure(stdout, stderr []byte, runErr error) string {
+func cliFailure(name string, read bool, stdout, stderr []byte, runErr error) error {
 	var obj map[string]any
 	if json.Unmarshal(stdout, &obj) == nil && obj != nil {
-		if text, ok := failureText(obj); ok {
-			return text
+		if err := failureError(name, obj, read); err != nil {
+			return err
 		}
 	}
-	if len(stdout) > 0 {
-		return string(stdout)
+	msg := string(stdout)
+	if msg == "" {
+		msg = strings.TrimSpace(string(stderr))
 	}
-	if msg := strings.TrimSpace(string(stderr)); msg != "" {
-		return msg
+	if msg == "" {
+		msg = runErr.Error()
 	}
-	return runErr.Error()
+	return fmt.Errorf("%s: %s", domainOf(name), msg)
+}
+
+// failureError is a CLI error object as the caller sees it. An error with
+// no code is a connection failure, not an answer about the request, so it
+// says whether a retry is safe, as a session that ended does. It is nil
+// when obj is not an error.
+func failureError(name string, obj map[string]any, read bool) error {
+	text, ok := failureText(obj)
+	if !ok {
+		return nil
+	}
+	if failureCode(obj) == "" {
+		return fmt.Errorf("%s: %s. %s", domainOf(name), text, retryHint(read))
+	}
+	return fmt.Errorf("%s: %s", domainOf(name), text)
 }
 
 // limitFor is the deadline for one command. A test timeout replaces both.

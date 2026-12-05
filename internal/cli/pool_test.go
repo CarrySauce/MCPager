@@ -238,7 +238,7 @@ func TestSessionErrors(t *testing.T) {
 		r, paths := newFakeRunner(t, script)
 		ctx := context.Background()
 		_, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "read", "--", "NOTFOUND"})
-		if err == nil || !strings.Contains(err.Error(), "message-not-found") {
+		if err == nil || !strings.Contains(err.Error(), "message-not-found") || strings.Contains(err.Error(), "retry") {
 			t.Fatalf("err = %v", err)
 		}
 		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "envelope", "list"}); err != nil {
@@ -267,10 +267,33 @@ func TestSessionErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("a connection error whose retry is held back says a retry is safe", func(t *testing.T) {
+		r, paths := newFakeRunner(t, script)
+		ctx := context.Background()
+		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
+			t.Fatal(err)
+		}
+		pl := r.pool("himalaya", "work")
+		pl.mu.Lock()
+		pl.warming = true // another session of this account is logging in
+		pl.mu.Unlock()
+		short, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+		defer cancel()
+		_, err := r.RunHimalaya(short, []string{"-a", "work", "envelope", "list", "--", "NETONCE"})
+		if err == nil || !strings.Contains(err.Error(), "Connection reset by peer") ||
+			!strings.Contains(err.Error(), "safe to retry") || strings.Contains(err.Error(), "nothing was sent") {
+			t.Fatalf("err = %v, want the first attempt's error with a retry hint", err)
+		}
+		if got := countSub(readLines(t, paths.lines), "NETONCE"); got != 1 {
+			t.Fatalf("NETONCE sent %d times, want the retry held back", got)
+		}
+	})
+
 	t.Run("a connection error on a new session is not retried", func(t *testing.T) {
 		r, paths := newFakeRunner(t, script)
-		if _, err := r.RunHimalaya(context.Background(), []string{"-a", "work", "envelope", "list", "--", "NETFAIL"}); err == nil {
-			t.Fatal("want an error")
+		_, err := r.RunHimalaya(context.Background(), []string{"-a", "work", "envelope", "list", "--", "NETFAIL"})
+		if err == nil || !strings.Contains(err.Error(), "safe to retry") {
+			t.Fatalf("err = %v, want a read's retry hint", err)
 		}
 		if got := countSub(readLines(t, paths.lines), "NETFAIL"); got != 1 {
 			t.Fatalf("NETFAIL sent %d times", got)
@@ -283,11 +306,24 @@ func TestSessionErrors(t *testing.T) {
 		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "mailbox", "list"}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "delete", "--", "NETONCE"}); err == nil {
-			t.Fatal("want an error")
+		_, err := r.RunHimalaya(ctx, []string{"-a", "work", "message", "delete", "--", "NETONCE"})
+		if err == nil || !strings.Contains(err.Error(), "check before retrying") {
+			t.Fatalf("err = %v, want a write's retry hint", err)
 		}
 		if got := countSub(readLines(t, paths.lines), "NETONCE"); got != 1 {
 			t.Fatalf("delete sent %d times", got)
+		}
+	})
+
+	t.Run("a one-shot connection error says whether a retry is safe", func(t *testing.T) {
+		r, _ := newFakeRunner(t, script)
+		_, err := r.RunJSON(context.Background(), "cardamum", "-a", "work", "card", "list", "--", "NETFAIL")
+		if err == nil || !strings.Contains(err.Error(), "contacts: connect 1.2.3.4:443") || !strings.Contains(err.Error(), "safe to retry") {
+			t.Fatalf("err = %v", err)
+		}
+		_, err = r.RunJSON(context.Background(), "cardamum", "-a", "work", "card", "update", "--", "NETFAIL")
+		if err == nil || !strings.Contains(err.Error(), "check before retrying") {
+			t.Fatalf("err = %v", err)
 		}
 	})
 
