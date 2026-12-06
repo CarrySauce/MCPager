@@ -52,7 +52,7 @@ func registerContacts(server *mcp.Server, runner *cli.Runner) {
 }
 
 type listContactsInput struct {
-	Account     string `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account     string `json:"account" jsonschema:"Account name from list_accounts."`
 	Addressbook string `json:"addressbook,omitempty" jsonschema:"Address book id from list_address_books. Omit for the default."`
 	Page        *int   `json:"page,omitempty" jsonschema:"Page number starting at 1."`
 	PageSize    *int   `json:"pageSize,omitempty" jsonschema:"Contacts per page. Zero lists every contact."`
@@ -60,7 +60,7 @@ type listContactsInput struct {
 }
 
 type updateContactInput struct {
-	Account      string   `json:"account,omitempty" jsonschema:"Account name from list_accounts."`
+	Account      string   `json:"account" jsonschema:"Account name from list_accounts."`
 	Addressbook  string   `json:"addressbook,omitempty" jsonschema:"Address book id from list_address_books. Omit for the default."`
 	CardID       string   `json:"cardId" jsonschema:"Contact id from list_contacts."`
 	FullName     *string  `json:"fullName,omitempty" jsonschema:"Display name. An empty string clears it."`

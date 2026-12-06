@@ -10,11 +10,15 @@ import (
 
 // File is the on-disk MCPager config. It never carries the bearer token.
 type File struct {
-	Listen         string             `toml:"listen"`
-	Path           string             `toml:"path"`
-	AllowedOrigins []string           `toml:"allowed_origins"`
-	Accounts       map[string]Account `toml:"accounts"`
-	CLI            CLIConfig          `toml:"cli"`
+	Listen         string   `toml:"listen"`
+	Path           string   `toml:"path"`
+	AllowedOrigins []string `toml:"allowed_origins"`
+	// Instructions is extra text for the server prompt, after the built-in
+	// guidance and before the account list: which account is which, for
+	// example. MCPAGER_INSTRUCTIONS replaces it.
+	Instructions string             `toml:"instructions"`
+	Accounts     map[string]Account `toml:"accounts"`
+	CLI          CLIConfig          `toml:"cli"`
 }
 
 // Account is an optional description for one account name.

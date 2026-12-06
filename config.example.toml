@@ -18,6 +18,12 @@ path = "/mcp"
 # A present Origin that is not listed is rejected.
 allowed_origins = []
 
+# Optional text added to the server prompt, after the built-in guidance and
+# before the account list. Say which account is which. MCPAGER_INSTRUCTIONS
+# replaces it. Do not put a secret in it.
+#
+# instructions = "Work mail means work. personal is only for private mail."
+
 # Optional description for an account the CLIs already define. The table
 # name is that account name. list_accounts returns description when it is
 # set, and still lists an account that has none. This does not create an
